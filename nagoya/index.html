@@ -67,8 +67,8 @@ button,summary{font:inherit;color:inherit}
 .r1{background:#7A869A;color:#fff}
 .r0{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
 @media (prefers-color-scheme: dark){ .r3{background:#5C6FD1} .r2{background:#2F9E7A} .r1{background:#6C7891} }
-.spin span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:800;
-  font-size:12.5px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.spin span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;color:#fff;font-weight:800;
+  font-size:11.5px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .pop{font-size:13px;line-height:1.45;color:var(--ink)}
 .popn{font-weight:800;font-size:14px;margin-bottom:5px}
 .poph{color:var(--muted);font-size:12.5px;margin-top:5px}
@@ -421,7 +421,7 @@ function shopPopup(s){
 function shopMapBlock(){
   const box=$("div","mapbox shopmap");
   const hd=$("div","maph");
-  hd.append($("div","gt","한눈에 보는 오타쿠 지도"),$("div","maphs","마커를 누르면 영업시간·구글맵 링크가 떠요"));
+  hd.append($("div","gt","한눈에 보는 오타쿠 지도"),$("div","maphs","마커를 누르면 영업시간·구글맵 링크가 떠요 · 겹친 마커는 지도를 확대해 보세요"));
   const tg=$("div","mtog"), leaf=$("div","leaf tall"), msg=$("div","mapmsg"); msg.hidden=true;
   box.append(hd,tg,leaf,msg);
   const shops=[]; let no=0;
@@ -434,12 +434,13 @@ function shopMapBlock(){
     gl.clearLayers();
     const sel=shops.filter(s=>cur==="all"||s.area===cur);
     sel.forEach(s=>{
-      const ic=L.divIcon({className:"spin",html:'<span style="background:'+REC[s.b].m+'">'+s.no+'</span>',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-13]});
-      L.marker([s.lat,s.lon],{icon:ic,title:s.n}).addTo(gl)
-        .bindTooltip(s.n,{direction:"top",offset:[0,-14],className:"ptip"})
+      const ic=L.divIcon({className:"spin",html:'<span style="background:'+REC[s.b].m+'">'+s.no+'</span>',iconSize:[23,23],iconAnchor:[11.5,11.5],popupAnchor:[0,-12]});
+      L.marker([s.lat,s.lon],{icon:ic,title:s.n,riseOnHover:true}).addTo(gl)
+        .bindTooltip(s.n,{direction:"top",offset:[0,-12],className:"ptip"})
         .bindPopup(shopPopup(s),{maxWidth:270,minWidth:200});
     });
-    if(sel.length) m.fitBounds(L.latLngBounds(sel.map(s=>[s.lat,s.lon])),{padding:[28,28],maxZoom:cur==="all"?14:17});
+    if(sel.length) m.fitBounds(L.latLngBounds(sel.map(s=>[s.lat,s.lon])),
+      {paddingTopLeft:[24,20],paddingBottomRight:[24,46],maxZoom:cur==="all"?14:19});
   };
   const setArea=(k)=>{ cur=k; Object.keys(btns).forEach(kk=>btns[kk].setAttribute("aria-pressed",kk===k)); draw(); };
   AREAS.forEach(([k,n])=>{ const b=$("button",null,n); b.onclick=()=>setArea(k); btns[k]=b; tg.append(b); });
