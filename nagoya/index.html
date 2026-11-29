@@ -443,7 +443,7 @@ function shopMapBlock(){
         .bindPopup(shopPopup(s),{maxWidth:270,minWidth:200});
     });
     if(sel.length) m.fitBounds(L.latLngBounds(sel.map(s=>[s.lat,s.lon])),
-      {paddingTopLeft:[24,20],paddingBottomRight:[24,46],maxZoom:cur==="all"?14:19});
+      {paddingTopLeft:[24,20],paddingBottomRight:[24,46],maxZoom:sel.length===1?16:(cur==="all"?14:18)});
   };
   const setArea=(k)=>{ cur=k; Object.keys(btns).forEach(kk=>btns[kk].setAttribute("aria-pressed",kk===k)); draw(); };
   AREAS.forEach(([k,n])=>{ const b=$("button",null,n); b.onclick=()=>setArea(k); btns[k]=b; tg.append(b); });
