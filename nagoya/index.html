@@ -43,13 +43,49 @@ button,summary{font:inherit;color:inherit}
 /* 지도 */
 .gt{font-weight:700;font-size:14px;color:var(--muted);margin:14px 2px 8px}
 .mapbox{background:var(--soft);border-radius:16px;overflow:hidden}
-.mapbox svg{display:block;width:100%;height:auto}
+.mapbox > svg{display:block;width:100%;height:auto}
 .mapbox text{font-family:inherit}
+.leaflet-attribution-flag{width:12px!important;height:8px!important}
 .btn{display:inline-block;margin-top:10px;background:var(--main);color:var(--main-ink);border-radius:999px;
   padding:9px 16px;font-size:14px;font-weight:700;text-decoration:none}
 
 
 .leaf{height:300px;background:var(--soft)}
+.leaf.tall{height:360px}
+
+/* 오타쿠 지도·추천도 */
+.shopmap{border:1px solid var(--line);border-radius:22px;margin:0 0 12px}
+.maph{padding:11px 13px 0}
+.maph .gt{margin:0 0 2px}
+.maphs{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.shopmap .mtog{padding:6px 10px 10px}
+.legend{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.legend .lgh{font-size:12px;color:var(--muted)}
+.badge{font-size:11.5px;font-weight:800;border-radius:7px;padding:2px 7px;white-space:nowrap;line-height:1.5}
+.r3{background:#2B3A8C;color:#fff}
+.r2{background:#13795B;color:#fff}
+.r1{background:#7A869A;color:#fff}
+.r0{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+@media (prefers-color-scheme: dark){ .r3{background:#5C6FD1} .r2{background:#2F9E7A} .r1{background:#6C7891} }
+.spin span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:800;
+  font-size:12.5px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pop{font-size:13px;line-height:1.45;color:var(--ink)}
+.popn{font-weight:800;font-size:14px;margin-bottom:5px}
+.poph{color:var(--muted);font-size:12.5px;margin-top:5px}
+.popo{margin-top:2px;font-size:12.5px}
+.popl{display:inline-block;margin-top:8px;font-weight:700;font-size:12.5px;color:var(--main)}
+.sitem{display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border-top:1px solid var(--line);cursor:pointer}
+.sitem.dim{opacity:.72}
+.sitem input{width:24px;height:24px;flex:0 0 auto;accent-color:var(--green);margin-top:1px}
+.sitem .sno{flex:0 0 auto;width:24px;height:24px;border-radius:50%;color:#fff;font-size:12px;font-weight:800;
+  display:grid;place-items:center;margin-top:1px}
+.sitem .tx{flex:1;min-width:0}
+.sitem .l1{display:flex;gap:7px;align-items:baseline;flex-wrap:wrap}
+.sitem .sn{font-weight:700;font-size:15px}
+.sitem .so{font-size:12.5px;color:var(--muted);margin-top:2px}
+.sitem .ml{margin-left:0}
+.sitem input:checked~.tx .sn{text-decoration:line-through;color:var(--muted)}
+.fnote{margin-top:12px}
 .mtog{display:flex;gap:6px;padding:8px 8px 0}
 .mtog button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
 .mtog button[aria-pressed="true"]{background:var(--main);color:var(--main-ink);border-color:var(--main)}
@@ -208,24 +244,54 @@ const DAYS=[
   {n:"귀국",t:"17:00",q:"Chubu Centrair International Airport"}]}]}
 ];
 
-/* ===== 오타쿠샵 ===== */
-const SHOPS=[
- {k:"osu",name:"오스 상점가",sub:"12/04 금 · 도보 3~5분 안에 몰려 있음",open:true,items:[
-  ["스루가야 오스 본관","10:00 오픈","Suruga-ya Nagoya Osu Main Building"],
-  ["게이머즈","10:00 오픈","Gamers Nagoya Osu"],
-  ["라신반 오스점","11:00 오픈 · 제일 큼 · 면세","Lashinbang Osu Nagoya"],
-  ["지스토어","11:00 오픈","Gstore Nagoya Osu"],
-  ["만다라케","12:00 오픈 · 면세","Mandarake Nagoya"],
-  ["정글 · 보크스","12:00 오픈","Jungle Nagoya Osu"]]},
- {k:"stn",name:"나고야역 서쪽 출구",sub:"12/03 목 · 나바나노사토 버스 1시간 전에 도착 · 20시 마감",open:true,items:[
-  ["애니메이트 나고야","~20:00","Animate Nagoya"],
-  ["라신반 본관","~20:00","Lashinbang Nagoya Station"],
-  ["멜론북스","~20:00","Melonbooks Nagoya"]]},
- {k:"skip",name:"패스해도 되는 곳",sub:"",open:false,items:[
-  ["케이북스 (멜론북스 옆)","여성향 위주","K-Books Nagoya"],
-  ["사카에 파르코 애니메이트","작고 면세 불가","Animate Nagoya Parco"]]}
+/* ===== 오타쿠샵 =====
+   세 편의 후기(theqoo 현지인 가이드 / 개드립 여행기 / 네이버 블로그 피규어샵 정리)에서 나온 가게.
+   좌표는 maps CLI로 실제 주소를 검색해 넣었다(추측 없음).
+   b = 추천도 3(강추) 2(추천) 1(참고) 0(패스 가능) */
+const REC=[
+ {l:"패스 가능",k:"r0",m:"#AEB6C4"},
+ {l:"★ 참고",k:"r1",m:"#7A869A"},
+ {l:"★★ 추천",k:"r2",m:"#13795B"},
+ {l:"★★★ 강추",k:"r3",m:"#2B3A8C"}
 ];
-const checked={};   // 새로고침하면 초기화됨 (아티팩트에서는 브라우저 저장소를 못 씀)
+const SHOPS=[
+ {k:"osu",name:"오스 상점가",sub:"12/04 금 오전 · 도보 3~5분 안에 몰려 있음",open:true,items:[
+  {n:"스루가야 오스 본관",b:3,h:"10:00–21:00",o:"중고 피규어·게임·동인지 대량 · 3~5F · 면세는 계산대에서 확인",q:"Suruga-ya Nagoya Osu Main Building",lat:35.1584232,lon:136.9048567},
+  {n:"게이머즈 오스",b:3,h:"10:00–21:00",o:"신품 미소녀·게임 굿즈 · 러브라이브 계열은 여기서",q:"Gamers Nagoya Osu",lat:35.1590752,lon:136.9054407},
+  {n:"라신반 오스점",b:3,h:"11:00–20:00",o:"오스가 최대 매장 · 중고 피규어 · 면세 O",q:"Lashinbang Nagoya Osu",lat:35.1604383,lon:136.9053036},
+  {n:"정글 나고야",b:3,h:"12:00–20:00",o:"중고 피규어·특촬 · 살 게 없어도 필수 코스",q:"Jungle Nagoya Osu",lat:35.1602219,lon:136.904756},
+  {n:"만다라케 나고야",b:3,h:"12:00–20:00",o:"중고 피규어·동인지 · 가격 무난 · 면세 O",q:"Mandarake Nagoya",lat:35.1599906,lon:136.9044669},
+  {n:"지스토어",b:2,h:"11:00–20:00",o:"짜잘 굿즈·관절 인형·코스프레(2~3F)",q:"Gee Store Nagoya",lat:35.1604867,lon:136.904534},
+  {n:"볼크스 나고야",b:2,h:"11:00–20:00",o:"프라모델·넨도·신품 피규어 · 4-1-71 2F",q:"Volks Nagoya Osu",lat:35.1613137,lon:136.9067427},
+  {n:"후루이치 오스점",b:1,h:"10:00–21:00",o:"중고 게임·피규어 · 정글 가는 길목",q:"Furuichi Nagoya Osu",lat:35.1603337,lon:136.9049528},
+  {n:"슈퍼포테이토 나고야",b:1,h:"11:00–20:00",o:"레트로 게임·게임기 · 피규어는 적음",q:"Super Potato Nagoya",lat:35.1604598,lon:136.9046866},
+  {n:"키즈랜드(슈퍼 키즈랜드)",b:1,h:"11:00–20:00",o:"프라모델 중심 · 4-2-48",q:"Super Kids Land Osu shop",lat:35.160383,lon:136.906354},
+  {n:"러시(Russy)",b:0,h:"11:00–19:00",o:"원피스·월콜 위주 · 값이 센 편",q:"Russy Osu Nagoya",lat:35.1591501,lon:136.9028124},
+  {n:"다루마야",b:0,h:"10:00–19:00",o:"동네 장난감집 · 피규어는 거의 없음",q:"Darumaya Osu Nagoya",lat:35.1589788,lon:136.9004686}
+ ]},
+ {k:"stn",name:"나고야역 서쪽 출구",sub:"12/03 목 19시 전후 · 대부분 20시 마감",open:true,items:[
+  {n:"애니메이트 나고야",b:3,h:"10:00–20:00",o:"나고야에서 볼 게 제일 많음 · 면세 O",q:"Animate Nagoya",lat:35.1680132,lon:136.8807013},
+  {n:"라신반 나고야 본관",b:3,h:"11:00–20:00",o:"작지만 라인업 충실 · 3~4F · 면세 O",q:"Lashinbang Nagoya Tsubakicho",lat:35.1688481,lon:136.878571},
+  {n:"멜론북스 나고야",b:2,h:"10:30–21:00",o:"동인지·동인 굿즈 · 여기만 21시까지",q:"Melonbooks Nagoya",lat:35.1680642,lon:136.879203},
+  {n:"케이북스(프론티어관)",b:1,h:"12:00–20:00",o:"여성향·대중픽 위주 · 미소녀는 거의 없음",q:"K-Books Nagoya",lat:35.1679346,lon:136.8791763},
+  {n:"빅카메라 게이트타워",b:1,h:"10:00–21:00",o:"프라모델·드래곤볼·DQ 굿즈 · 9~10F",q:"BicCamera Nagoya JR Gate Tower",lat:35.172084,lon:136.882794},
+  {n:"동구리 공화국(지브리)",b:1,h:"10:00–20:00",o:"지브리 굿즈 · 게이트타워 1F",q:"Donguri Kyowakoku JR Gate Tower Nagoya",lat:35.1719726,lon:136.8829993},
+  {n:"디즈니 스토어 게이트타워",b:0,h:"10:00–20:00",o:"캐릭터 굿즈만 · 1F",q:"Disney Store Takashimaya Gate Tower Nagoya",lat:35.171834,lon:136.8827015}
+ ]},
+ {k:"sakae",name:"사카에",sub:"12/02 수 저녁 복귀 후 또는 빈 시간에 · 파르코·오아시스21 쪽",open:false,items:[
+  {n:"애니메이트 나고야 파르코",b:1,h:"10:00–20:00",o:"작고 면세 X · 인기작 위주 · 파르코 동관 4F",q:"Animate Nagoya Parco",lat:35.1634752,lon:136.9080781},
+  {n:"스루가야 사카에",b:1,h:"10:00–21:00",o:"동인지 위주 · 볼 것 적음 · 마루젠 6~7F",q:"Surugaya Nagoya Sakae",lat:35.1671896,lon:136.9056272},
+  {n:"북오프 슈퍼바자르 사카에",b:1,h:"10:00–21:00",o:"중고 책·게임 저렴 · 면세 X · 스카일 8F",q:"BOOKOFF SUPER BAZAAR Sakae-SKYLE Store",lat:35.1683756,lon:136.9063214},
+  {n:"가챠가챠노모리 오아시스21",b:1,h:"10:00–21:00",o:"가챠 전문 · 오아시스21 안",q:"Oasis 21 Sakae Nagoya",lat:35.1710825,lon:136.9095346},
+  {n:"점프샵 나고야",b:0,h:"10:00–21:00",o:"점프 작품만 · ZERO GATE 1F",q:"JUMP SHOP Nagoya ZERO GATE",lat:35.1638733,lon:136.9067927},
+  {n:"산리오 마쓰자카야",b:0,h:"10:00–19:00",o:"캐릭터 굿즈 · 마쓰자카야 5F",q:"Sanrio Matsuzakaya Nagoya",lat:35.165279,lon:136.907906}
+ ]}
+];
+/* 방문 체크: 이 브라우저에 저장(새로고침해도 유지) */
+const CKEY="nagoya-osu-check-v2";
+let checked={};
+try{ const v=localStorage.getItem(CKEY); if(v){ const d=JSON.parse(v); if(d&&typeof d==="object") checked=d; } }catch(e){ checked={}; }
+const saveChecks=()=>{ try{ localStorage.setItem(CKEY,JSON.stringify(checked)); }catch(e){} };
 
 /* ===== 유틸 ===== */
 const $=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -342,30 +408,94 @@ function renderPlan(){
   wrap.append(panel); return wrap;
 }
 
+/* ===== 오타쿠 지도 (Leaflet) ===== */
+function shopPopup(s){
+  const d=document.createElement("div"); d.className="pop";
+  const t=document.createElement("div"); t.className="popn"; t.textContent=s.no+". "+s.n; d.append(t);
+  const b=document.createElement("span"); b.className="badge "+REC[s.b].k; b.textContent=REC[s.b].l; d.append(b);
+  d.append($("div","poph",s.h+" · "+s.areaName));
+  d.append($("div","popo",s.o));
+  const a=document.createElement("a"); a.className="popl"; a.textContent="구글맵에서 열기 ↗"; a.href=gmap(s.q); a.target="_blank"; a.rel="noopener"; d.append(a);
+  return d;
+}
+function shopMapBlock(){
+  const box=$("div","mapbox shopmap");
+  const hd=$("div","maph");
+  hd.append($("div","gt","한눈에 보는 오타쿠 지도"),$("div","maphs","마커를 누르면 영업시간·구글맵 링크가 떠요"));
+  const tg=$("div","mtog"), leaf=$("div","leaf tall"), msg=$("div","mapmsg"); msg.hidden=true;
+  box.append(hd,tg,leaf,msg);
+  const shops=[]; let no=0;
+  SHOPS.forEach(g=>g.items.forEach(it=>{ no++; if(it.lat!=null) shops.push(Object.assign({no:no,area:g.k,areaName:g.name},it)); }));
+  const AREAS=[["all","전체"],["osu","오스"],["stn","나고야역"],["sakae","사카에"]];
+  let m=null, gl=null, cur="all";
+  const btns={};
+  const draw=()=>{
+    if(!m||!gl) return;
+    gl.clearLayers();
+    const sel=shops.filter(s=>cur==="all"||s.area===cur);
+    sel.forEach(s=>{
+      const ic=L.divIcon({className:"spin",html:'<span style="background:'+REC[s.b].m+'">'+s.no+'</span>',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-13]});
+      L.marker([s.lat,s.lon],{icon:ic,title:s.n}).addTo(gl)
+        .bindTooltip(s.n,{direction:"top",offset:[0,-14],className:"ptip"})
+        .bindPopup(shopPopup(s),{maxWidth:270,minWidth:200});
+    });
+    if(sel.length) m.fitBounds(L.latLngBounds(sel.map(s=>[s.lat,s.lon])),{padding:[28,28],maxZoom:cur==="all"?14:17});
+  };
+  const setArea=(k)=>{ cur=k; Object.keys(btns).forEach(kk=>btns[kk].setAttribute("aria-pressed",kk===k)); draw(); };
+  AREAS.forEach(([k,n])=>{ const b=$("button",null,n); b.onclick=()=>setArea(k); btns[k]=b; tg.append(b); });
+  btns.all.setAttribute("aria-pressed",true);
+  if(!window.L){ msg.hidden=false; msg.textContent="지도를 불러오지 못했어요. 아래 목록의 '지도 ↗' 링크를 쓰면 열려요."; return box; }
+  setTimeout(()=>{
+    try{
+      m=L.map(leaf,{scrollWheelZoom:false});
+      let ok=0,bad=0;
+      const tl=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m);
+      tl.on("tileload",()=>{ok++;});
+      tl.on("tileerror",()=>{bad++; if(!ok&&bad>=3){ msg.hidden=false; msg.textContent="지도 타일을 불러오지 못했어요. 아래 목록의 '지도 ↗' 링크를 쓰면 열려요."; }});
+      gl=L.layerGroup().addTo(m);
+      draw();
+      m.invalidateSize();
+    }catch(e){ msg.hidden=false; msg.textContent="지도를 불러오지 못했어요. 아래 목록의 '지도 ↗' 링크를 쓰면 열려요."; }
+  },0);
+  return box;
+}
+
 /* ===== 샵 화면 ===== */
 function renderShops(){
   const wrap=$("section");
   const total=SHOPS.reduce((a,g)=>a+g.items.length,0);
   const done=()=>Object.values(checked).filter(Boolean).length;
   wrap.append($("h1",null,"오타쿠샵 리스트"));
+  wrap.append($("p","lead","나고야 오타쿠 가게를 후기 3편에서 모아 한 장에 정리 · 추천도는 미소녀·게임 피규어 기준"));
+  const lg=$("div","legend");
+  [3,2,1,0].forEach(b=>lg.append($("span","badge "+REC[b].k,REC[b].l)));
+  lg.append($("span","lgh","= 마커 색"));
+  wrap.append(lg, shopMapBlock());
   const tl=$("p","total"); const nb=$("b",null,done()); tl.append(nb," / "+total+"곳 방문 · 구역 "+SHOPS.length+"곳"); wrap.append(tl);
-  wrap.append($("div","note","오픈 시간 순서로 돌면 동선 낭비가 없어요. 방문하면 체크하세요."));
-  const rb=$("button","reset","체크 초기화"); rb.onclick=()=>{for(const k in checked)delete checked[k];render()}; wrap.append(rb);
+  wrap.append($("div","note","오픈 시간 순서대로 돌면 동선 낭비가 없어요. 방문하면 체크하세요 — 체크는 이 브라우저에 저장돼 새로고침해도 남아요."));
+  const rb=$("button","reset","체크 초기화"); rb.onclick=()=>{for(const k in checked)delete checked[k];saveChecks();render()}; wrap.append(rb);
+  let no=0;
   SHOPS.forEach(g=>{
     const det=$("details","sec"); if(g.open) det.open=true;
     const sm=$("summary");
     const nm=$("div","name",g.name); if(g.sub) nm.append($("small",null,g.sub));
     const cnt=$("span","cnt"); const upd=()=>{cnt.textContent=g.items.filter((_,i)=>checked[g.k+i]).length+"/"+g.items.length;nb.textContent=done()};
     sm.append(nm,cnt,$("span","chev")); det.append(sm);
-    g.items.forEach(([n,o,q],i)=>{
-      const lb=$("label","item"), cb=document.createElement("input"); cb.type="checkbox"; cb.checked=!!checked[g.k+i];
-      cb.onchange=()=>{checked[g.k+i]=cb.checked;upd()};
-      const tx=$("div","tx"); tx.append($("div","n",n),$("div","o",o));
-      const a=$("a","ml","지도 ↗"); a.href=gmap(q); a.target="_blank"; a.rel="noopener"; a.onclick=e=>e.stopPropagation();
-      lb.append(cb,tx,a); det.append(lb);
+    g.items.forEach((it,i)=>{
+      no++;
+      const row=$("label","sitem"+(it.b===0?" dim":""));
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=!!checked[g.k+i]; cb.setAttribute("aria-label",it.n+" 방문 체크");
+      cb.onchange=()=>{checked[g.k+i]=cb.checked;saveChecks();upd()};
+      const nu=$("span","sno"); nu.style.background=REC[it.b].m; nu.textContent=no;
+      const tx=$("div","tx");
+      const l1=$("div","l1"); l1.append($("span","badge "+REC[it.b].k,REC[it.b].l),$("span","sn",it.n)); tx.append(l1);
+      tx.append($("div","so",it.h+" · "+it.o));
+      const a=$("a","ml","지도 ↗"); a.href=gmap(it.q); a.target="_blank"; a.rel="noopener"; a.onclick=e=>e.stopPropagation();
+      tx.append(a); row.append(cb,nu,tx); det.append(row);
     });
     upd(); wrap.append(det);
   });
+  wrap.append($("div","note fnote","파르코의 빌리지뱅가드·무기와라 스토어는 폐점, 오스 스팬키는 휴업으로 확인돼 뺐어요. 첫 번째 글에 나온 나고야역 '북오프'(고가 아래)는 위치를 확인하지 못해 지도에 넣지 않았습니다."));
   return wrap;
 }
 
@@ -384,7 +514,8 @@ function renderMemo(){
      "13:30~14:00 나고야역 출발 → 뮤스카이 → 17:00 귀국",
      "체크아웃 때 보냉 짐은 <b>기내 휴대</b> (아이스팩 100mL 이하)"]],
    ["면세",[
-     "오스: 라신반·만다라케 면세 가능 · 사카에 파르코 애니메이트는 면세 불가",
+     "오스: 라신반·만다라케 면세 O · 스루가야는 계산대에서 확인",
+     "나고야역: 애니메이트·라신반 본관 면세 O / 사카에 파르코 애니메이트·북오프는 면세 X",
      "면세 방식이 바뀐 매장이 있어서 계산대에서 한 번 확인하기 (여권 지참)"]],
    ["표·티켓",[
      "도쿠가와엔 공통권 1,040엔 · 시라카와고 투어는 12/02 07:50 미라이타워 앞"]]
