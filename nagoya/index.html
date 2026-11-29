@@ -86,7 +86,7 @@ button,summary{font:inherit;color:inherit}
 .sitem .ml{margin-left:0}
 .sitem input:checked~.tx .sn{text-decoration:line-through;color:var(--muted)}
 .fnote{margin-top:12px}
-.mtog{display:flex;gap:6px;padding:8px 8px 0}
+.mtog{display:flex;gap:6px;flex-wrap:wrap;padding:8px 8px 0}
 .mtog button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
 .mtog button[aria-pressed="true"]{background:var(--main);color:var(--main-ink);border-color:var(--main)}
 .pin span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#2B3A8C;color:#fff;
@@ -285,6 +285,9 @@ const SHOPS=[
   {n:"가챠가챠노모리 오아시스21",b:1,h:"10:00–21:00",o:"가챠 전문 · 오아시스21 안",q:"Oasis 21 Sakae Nagoya",lat:35.1710825,lon:136.9095346},
   {n:"점프샵 나고야",b:0,h:"10:00–21:00",o:"점프 작품만 · ZERO GATE 1F",q:"JUMP SHOP Nagoya ZERO GATE",lat:35.1638733,lon:136.9067927},
   {n:"산리오 마쓰자카야",b:0,h:"10:00–19:00",o:"캐릭터 굿즈 · 마쓰자카야 5F",q:"Sanrio Matsuzakaya Nagoya",lat:35.165279,lon:136.907906}
+ ]},
+ {k:"knm",name:"가나야마",sub:"JR·메이테츠 갈아타는 역 · 일정에 끼우기 어려움",open:false,items:[
+  {n:"애니메이트 가나야마",b:0,h:"11:00–20:00",o:"작고 면세 X · 인기작 위주 · 가나야마역 2F",q:"Animate Kanayama Nagoya",lat:35.1435857,lon:136.9029702}
  ]}
 ];
 /* 방문 체크: 이 브라우저에 저장(새로고침해도 유지) */
@@ -426,7 +429,7 @@ function shopMapBlock(){
   box.append(hd,tg,leaf,msg);
   const shops=[]; let no=0;
   SHOPS.forEach(g=>g.items.forEach(it=>{ no++; if(it.lat!=null) shops.push(Object.assign({no:no,area:g.k,areaName:g.name},it)); }));
-  const AREAS=[["all","전체"],["osu","오스"],["stn","나고야역"],["sakae","사카에"]];
+  const AREAS=[["all","전체"],["osu","오스"],["stn","나고야역"],["sakae","사카에"],["knm","가나야마"]];
   let m=null, gl=null, cur="all";
   const btns={};
   const draw=()=>{
