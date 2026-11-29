@@ -96,6 +96,17 @@ button,summary{font:inherit;color:inherit}
 .leaflet-tooltip.ptip::before{display:none}
 .leaflet-container{font-family:inherit}
 .mapmsg{font-size:12.5px;color:var(--muted);padding:6px 12px 10px}
+/* 내 위치 */
+.mtog .locbtn{margin-left:auto}
+.meicon{background:none;border:0}
+.medot{display:block;width:18px;height:18px;border-radius:50%;background:#1A73E8;border:3px solid #fff;
+  box-shadow:0 0 0 1px rgba(0,0,0,.25),0 1px 6px rgba(0,0,0,.4);animation:mePulse 2.4s ease-out infinite}
+@keyframes mePulse{
+  0%{box-shadow:0 0 0 1px rgba(0,0,0,.25),0 0 0 0 rgba(26,115,232,.45)}
+  70%{box-shadow:0 0 0 1px rgba(0,0,0,.25),0 0 0 15px rgba(26,115,232,0)}
+  100%{box-shadow:0 0 0 1px rgba(0,0,0,.25),0 0 0 0 rgba(26,115,232,0)}
+}
+@media (prefers-reduced-motion:reduce){ .medot{animation:none} }
 
 /* 목록 */
 .list{list-style:none;margin:12px 0 0;padding:0}
@@ -337,18 +348,77 @@ function drawMap(stops,startNo){
 }
 
 
+/* ===== 내 위치 (지도 공통) ===== */
+/* 화면을 다시 그리면 추적을 멈춰서 백그라운드 위치 감시가 남지 않게 한다 */
+let LOCATES=[];
+const stopAllLocates=()=>{ LOCATES.splice(0).forEach(fn=>{ try{fn()}catch(e){} }); };
+const ME_CIRCLE={color:"#1A73E8",weight:1,opacity:.55,fillColor:"#1A73E8",fillOpacity:.13,interactive:false};
+
+function addLocate(btn,msgEl,getMap,showDetail){
+  let watchId=null, dot=null, ring=null, got=false, shown=null;
+  const say=(t)=>{ shown=t; if(msgEl){ msgEl.hidden=false; msgEl.textContent=t; } };
+  const mute=()=>{ if(msgEl && shown!=null && msgEl.textContent===shown){ msgEl.hidden=true; msgEl.textContent=""; } shown=null; };
+  const clearMarks=()=>{
+    if(dot){ try{dot.remove()}catch(e){} dot=null; }
+    if(ring){ try{ring.remove()}catch(e){} ring=null; }
+  };
+  const halt=()=>{
+    if(watchId!=null){ try{ if(navigator.geolocation) navigator.geolocation.clearWatch(watchId); }catch(e){} watchId=null; }
+    clearMarks(); got=false;
+    btn.setAttribute("aria-pressed","false"); btn.textContent="📍 내 위치";
+  };
+  const onPos=(p)=>{
+    const m=getMap();
+    if(!m){ halt(); say("지도를 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요."); return; }
+    const ll=[p.coords.latitude,p.coords.longitude];
+    const acc=Math.max(Number(p.coords.accuracy)||0,8);
+    if(!dot){
+      dot=L.marker(ll,{icon:L.divIcon({className:"meicon",html:'<span class="medot"></span>',iconSize:[18,18],iconAnchor:[9,9]}),
+        interactive:false, keyboard:false, zIndexOffset:1200}).addTo(m);
+      ring=L.circle(ll,Object.assign({radius:acc},ME_CIRCLE)).addTo(m);
+    }else{
+      dot.setLatLng(ll); if(ring){ ring.setLatLng(ll); ring.setRadius(acc); }
+    }
+    if(!got){ got=true; mute(); m.setView(ll,16,{animate:true}); }
+    else mute();
+  };
+  const onErr=(e)=>{
+    halt();
+    const c=e&&e.code;
+    if(c===1) say("위치 권한이 꺼져 있어요. 주소창의 자물쇠(사이트 설정)에서 위치 접근을 허용해 주세요.");
+    else if(c===2) say("위치를 찾지 못했어요. 창가나 야외에서 다시 눌러 주세요.");
+    else if(c===3) say("위치를 가져오는 데 시간이 걸려요. 잠시 뒤 다시 눌러 주세요.");
+    else say("위치를 가져오지 못했어요. 잠시 뒤 다시 눌러 주세요.");
+  };
+  btn.setAttribute("aria-pressed","false");
+  btn.onclick=()=>{
+    if(watchId!=null){ halt(); say("내 위치 표시를 껐어요."); return; }
+    if(!navigator.geolocation){ say("이 브라우저에서는 위치를 쓸 수 없어요."); return; }
+    if(showDetail) showDetail();
+    if(!getMap()){ say("지도를 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요."); return; }
+    btn.setAttribute("aria-pressed","true"); btn.textContent="📍 내 위치 켜짐";
+    say("내 위치를 찾는 중…");
+    try{
+      watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+      LOCATES.push(halt);
+    }catch(e){ halt(); say("위치를 가져오지 못했어요. 잠시 뒤 다시 눌러 주세요."); }
+  };
+  return btn;
+}
+
 /* 실제 지도(OpenStreetMap)로 보여주기. 못 불러오면 간단 지도로 자동 전환 */
 function mapBlock(stops,no){
   const box=$("div","mapbox"), svg=drawMap(stops,no);
   if(!window.L){ box.append(svg); return box; }
-  const tg=$("div","mtog"), b1=$("button",null,"상세 지도"), b2=$("button",null,"간단 지도");
-  tg.append(b1,b2);
+  const tg=$("div","mtog"), b1=$("button",null,"상세 지도"), b2=$("button",null,"간단 지도"), loc=$("button","locbtn","📍 내 위치");
+  tg.append(b1,b2,loc);
   const leaf=$("div","leaf"); svg.style.display="none";
   const msg=$("div","mapmsg"); msg.hidden=true;
   box.append(tg,leaf,svg,msg);
   const show=(det)=>{leaf.style.display=det?"block":"none"; svg.style.display=det?"none":"block";
     b1.setAttribute("aria-pressed",det); b2.setAttribute("aria-pressed",!det); if(det&&leaf._m) leaf._m.invalidateSize();};
   b1.onclick=()=>show(true); b2.onclick=()=>show(false);
+  addLocate(loc,msg,()=>leaf._m||null,()=>show(true));
   show(true);
   setTimeout(()=>{
     try{
@@ -448,6 +518,8 @@ function shopMapBlock(){
   const setArea=(k)=>{ cur=k; Object.keys(btns).forEach(kk=>btns[kk].setAttribute("aria-pressed",kk===k)); draw(); };
   AREAS.forEach(([k,n])=>{ const b=$("button",null,n); b.onclick=()=>setArea(k); btns[k]=b; tg.append(b); });
   btns.all.setAttribute("aria-pressed",true);
+  const locb=$("button","locbtn","📍 내 위치"); tg.append(locb);
+  addLocate(locb,msg,()=>m,null);
   if(!window.L){ msg.hidden=false; msg.textContent="지도를 불러오지 못했어요. 아래 목록의 '지도 ↗' 링크를 쓰면 열려요."; return box; }
   setTimeout(()=>{
     try{
@@ -742,6 +814,7 @@ function renderShopping(){
 const TABS=[["plan","🗓️","일정",renderPlan],["shop","🎮","오타쿠",renderShops],["shopping","🛒","쇼핑",renderShopping],["memo","📝","메모",renderMemo]];
 const bar=document.getElementById("bar");
 function render(){
+  stopAllLocates();
   bar.replaceChildren();
   TABS.forEach(([id,ic,lb])=>{
     const b=$("button"); b.setAttribute("role","tab"); b.setAttribute("aria-selected",id===tab);
