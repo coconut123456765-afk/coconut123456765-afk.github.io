@@ -115,6 +115,10 @@
 
   .style-head{font-family:'Noto Serif KR',serif;font-size:14px;font-weight:900;letter-spacing:2px;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid var(--accent);display:inline-block}
   .style-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .neg-bar{margin-top:10px;background:#2e2a33;color:#fff;border-radius:6px;padding:10px 12px;cursor:pointer;transition:opacity .15s}
+  .neg-bar:hover{opacity:.85}
+  .neg-bar-name{font-weight:700;font-size:13px;margin-bottom:2px}
+  .neg-bar-prompt{font-family:'JetBrains Mono',monospace;font-size:10px;color:#c9c4d6;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
   .style-tile{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s}
   .style-tile:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 4px 16px rgba(123,90,166,.12)}
   .style-tile-img{width:100%;aspect-ratio:1;object-fit:cover;object-position:top;display:block;background:#eee}
@@ -156,6 +160,7 @@
     </div>
     <div class="style-head">그림체</div>
     <div class="style-tiles" id="styleTiles"></div>
+    <div class="neg-bar" id="negBar" onclick="copyNegativePrompt()"></div>
   </div>
   <div class="right">
     <div class="suitcase disabled" id="suitcaseBox" onclick="copySuitcase()">
@@ -172,10 +177,15 @@
 <button class="cat-tab" data-cat="hair" onclick="switchCat('hair')">💇 헤어</button>
 <button class="cat-tab" data-cat="pose" onclick="switchCat('pose')">🧍 포즈</button>
 </div>
+<div class="theme-tabs" id="outfitSubTabs" style="display:none">
+<span class="filter-label">옷</span>
+<button class="theme-tab active" data-sub="all" onclick="toggleOutfitSub('all')">전체</button>
+<button class="theme-tab" data-sub="casual" onclick="toggleOutfitSub('casual')">사복</button>
+<button class="theme-tab" data-sub="random" onclick="toggleOutfitSub('random')">랜덤존</button>
+</div>
 <div class="theme-tabs" id="tagTabs" style="display:none">
 <span class="filter-label">태그</span>
 <button class="theme-tab active" data-tag="all" onclick="toggleTag('all')">전체</button>
-<button class="theme-tab" data-tag="casual" onclick="toggleTag('casual')">사복</button>
 <button class="theme-tab" data-tag="uniform" onclick="toggleTag('uniform')">유니폼</button>
 <button class="theme-tab" data-tag="athletic" onclick="toggleTag('athletic')">운동복</button>
 <button class="theme-tab" data-tag="costume" onclick="toggleTag('costume')">코스튬</button>
@@ -329,6 +339,24 @@ window.togglePoseSub = function(sub){
   });
   render();
 };
+let selectedOutfitSub = 'all';
+window.toggleOutfitSub = function(sub){
+  selectedOutfitSub = sub;
+  selectedTags = [];
+  document.querySelectorAll('#tagTabs .theme-tab').forEach(b=>{
+    b.classList.toggle('active', b.dataset.tag === 'all');
+  });
+  document.querySelectorAll('#outfitSubTabs .theme-tab').forEach(b=>{
+    const sg = b.dataset.sub;
+    b.classList.toggle('active', sg === 'all' ? selectedOutfitSub === 'all' : selectedOutfitSub === sg);
+  });
+  render();
+};
+function visibleOutfitTiles(){
+  if (selectedOutfitSub === 'casual') return getNormalTiles().filter(t=>tileTags(t).includes('casual'));
+  if (selectedOutfitSub === 'random') return getRandomTiles();
+  return getNormalTiles();
+}
 const TAGS = [['casual','사복'],['uniform','유니폼'],['athletic','운동복'],['costume','코스튬'],['dress','드레스'],['swim','수영복'],['underwear','속옷'],['pajamas','잠옷'],['special','특수'],['maid','메이드'],['school','교복'],['nun','수녀'],['military','군복'],['hanbok','한복'],['china','중국'],['japan','일본'],['fantasy','판타지'],['party','파티'],['specialday','스페셜데이'],['lolita','로리타'],['pervert','변태'],['franchise','프랜차이즈']];
 const THEMES = TAGS;
 function tileThemes(x){ return Array.isArray(x.themes) ? x.themes : []; }
@@ -373,6 +401,8 @@ window.toggleTag = function(tag){
 };
 window.switchCat = function(cat){
 currentCat = cat;
+selectedOutfitSub = 'all';
+document.querySelectorAll('#outfitSubTabs .theme-tab').forEach(b=>b.classList.toggle('active', b.dataset.sub === 'all'));
 selectedHairSub = 'all';
 document.querySelectorAll('#hairSubTabs .theme-tab').forEach(b=>b.classList.toggle('active', b.dataset.sub === 'all'));
 selectedPoseSub = 'all';
@@ -452,6 +482,24 @@ render();
     setTimeout(()=>toast.classList.remove('show'), 1600);
   };
   renderStyleTiles();
+  const NEGATIVE_PROMPT = 'negative space, blank page, text, logo, watermark, too many watermarks, reference, signature, artist name, subtitles, captions, dated, chibi, artistic error, scan artifacts, jpeg artifacts, aliasing, film grain, heavy film grain, dithering, chromatic aberration, digital dissolve, halftone, screentone, bkub, artist:xinzoruo, artist:milkpanda, artist:kurukurumagical, artist collaboration, one-hour drawing challenge, 4koma, 2koma, mutated, mutation, deformed, distorted, disfigured, bad anatomy, unnatural hair, bad face, mob face, cloned face, distorted face, poorly drawn face, ugly, bad eyes, empty eyes, extra eyes, lazy eye, asymmetrical eyes, cross-eyed, bad proportions, wrong body proportions, unrealistic proportions, distorted body, long neck, wrong head size, bad limbs, missing limbs, extra limbs, amputee, bad arm, bad hands, malformed hands, poorly drawn hands, bad hand structure, extra digits, fewer digits, extra fingers, fused fingers, bad leg, extra leg, distorted composition, bad perspective, multiple views, disorganized colors, unrealistic colors, unfinished, incomplete, displeasing, very displeasing, unsatisfactory, inadequate, deficient, subpar, poor, blurry, lowres, duplicate, worst quality, bad quality, messy details, fewer details, bad portrait, bad illustration, awkward, bad posture';
+  window.copyNegativePrompt = async function(){
+    try{ await navigator.clipboard.writeText(NEGATIVE_PROMPT); }
+    catch(e){
+      const ta = document.createElement('textarea');
+      ta.value = NEGATIVE_PROMPT; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+    }
+    const toast = document.getElementById('toast');
+    toast.textContent = '네거티브 복사됨';
+    toast.classList.add('show');
+    setTimeout(()=>{ toast.classList.remove('show'); toast.textContent = '클립보드에 복사됨 ✓'; }, 1600);
+  };
+  (function renderNegBar(){
+    const el = document.getElementById('negBar');
+    if (!el) return;
+    el.innerHTML = '<div class="neg-bar-name">네거티브</div><div class="neg-bar-prompt">'+esc(NEGATIVE_PROMPT)+'</div>';
+  })();
 
   let suitcaseRandom = '';
   function cleanSuitcasePrompt(p){
@@ -517,7 +565,7 @@ render();
     if (!box || !sub) return;
     const { candidates, tileCount, excluded } = buildSuitcase();
     const normalBtnEmpty = document.getElementById('randomTileBtn');
-    if (normalBtnEmpty) normalBtnEmpty.disabled = !getNormalTiles().some(x=>tileEffectivePrompt(x).trim());
+    if (normalBtnEmpty) normalBtnEmpty.disabled = !visibleOutfitTiles().some(x=>tileEffectivePrompt(x).trim());
     if (!candidates.length){
       sub.textContent = '아직 옷 타일이 없어요.';
       box.classList.add('disabled');
@@ -526,7 +574,7 @@ render();
     sub.textContent = (candidates.length === tileCount ? '옷 ' + candidates.length + '벌 랜덤' : '타일 ' + tileCount + '개 · 후보 ' + candidates.length + '개 랜덤') + (excluded.length ? ' · ' + excluded.length + '벌 제외' : '');
     box.classList.remove('disabled');
     const randomBtn = document.getElementById('randomTileBtn');
-    if (randomBtn) randomBtn.disabled = !getNormalTiles().some(x=>tileEffectivePrompt(x).trim());
+    if (randomBtn) randomBtn.disabled = !visibleOutfitTiles().some(x=>tileEffectivePrompt(x).trim());
   }
   window.copySuitcase = async function(){
     if (!suitcaseRandom) return;
@@ -574,7 +622,7 @@ render();
     }
   }
   window.copyRandomTile = async function(){
-    await copyRandomFromList((currentCat==='outfit' ? getNormalTiles() : catTiles(currentCat)).filter(x=>tileEffectivePrompt(x).trim()));
+    await copyRandomFromList((currentCat==='outfit' ? visibleOutfitTiles() : catTiles(currentCat)).filter(x=>tileEffectivePrompt(x).trim()));
   };
   window.scrollToRandomZone = function(){ const el = document.getElementById('randomSection'); if (el) el.scrollIntoView({behavior:'smooth', block:'start'}); };
   window.scrollToTrunkTop = function(){ window.scrollTo({top:0, behavior:'smooth'}); };
@@ -617,8 +665,10 @@ render();
   function render(){
 const suitcaseBox = document.getElementById('suitcaseBox');
 if (suitcaseBox) suitcaseBox.style.display = currentCat==='outfit' ? '' : 'none';
+const outfitSubTabs = document.getElementById('outfitSubTabs');
+if (outfitSubTabs) outfitSubTabs.style.display = currentCat==='outfit' ? 'flex' : 'none';
 const tagTabs = document.getElementById('tagTabs');
-if (tagTabs) tagTabs.style.display = currentCat==='outfit' ? 'flex' : 'none';
+if (tagTabs) tagTabs.style.display = (currentCat==='outfit' && selectedOutfitSub==='all') ? 'flex' : 'none';
 const hairSubTabs = document.getElementById('hairSubTabs');
 if (hairSubTabs) hairSubTabs.style.display = currentCat==='hair' ? 'flex' : 'none';
 const poseSubTabs = document.getElementById('poseSubTabs');
@@ -647,8 +697,10 @@ const normal = getNormalTiles();
 const random = getRandomTiles();
 const randomEl = document.getElementById('randomTiles');
 const randomBtn = document.getElementById('randomRandomBtn');
+const mainList = visibleOutfitTiles();
+const showRandomSection = selectedOutfitSub === 'all';
 if (randomSection){
-if (random.length){
+if (random.length && showRandomSection){
 randomSection.style.display = 'block';
 if (randomBtn) randomBtn.disabled = !random.some(x=>tileEffectivePrompt(x).trim());
 const zoneBtn = document.getElementById('randomZoneBtn');
@@ -657,14 +709,17 @@ if (randomEl) randomEl.innerHTML = random.map(tileHTML).join('');
 } else {
 randomSection.style.display = 'none';
 const zoneBtn2 = document.getElementById('randomZoneBtn');
-if (zoneBtn2) { zoneBtn2.style.display = ''; zoneBtn2.disabled = true; }
+if (zoneBtn2) {
+  if (showRandomSection) { zoneBtn2.style.display = ''; zoneBtn2.disabled = true; }
+  else { zoneBtn2.style.display = 'none'; zoneBtn2.disabled = true; }
 }
 }
-if (!normal.length){
+}
+if (!mainList.length){
 el.innerHTML = '<div class="empty">아직 옷 타일이 없어요.<br>오른쪽 위 ＋ 타일 추가로, 옷 이름·프롬·이미지를 넣어보세요.</div>';
 return;
 }
-el.innerHTML = normal.map(tileHTML).join('');
+el.innerHTML = mainList.map(tileHTML).join('');
 }
 window.selectVariant = function(id, idx, ev){
     if (ev) ev.stopPropagation();
