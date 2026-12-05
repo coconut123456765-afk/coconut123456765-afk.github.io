@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>볼트 시범 — Vault:Don</title>
+<style>
+  :root{
+    --bg:#f7f3ec; --surface:#fffdf8; --text:#2b2620; --muted:#8a8175;
+    --border:#e3dccf; --accent:#7b5aa6; --accent-soft:#efe8f7;
+    --danger:#b3402e; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"Segoe UI","Noto Sans KR",sans-serif;font-size:16px;line-height:1.5}
+  header{padding:20px 18px 8px;max-width:960px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}
+  header p{margin:0;color:var(--muted);font-size:14px}
+  .topbar{max-width:960px;margin:0 auto;padding:10px 18px;display:flex;gap:8px;align-items:center}
+  .topbar .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border:1px solid var(--border);background:var(--surface);
+    color:var(--text);border-radius:10px;padding:8px 14px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{color:var(--danger);border-color:#e5c4bd}
+  button.small{padding:4px 10px;font-size:14px;border-radius:8px}
+  button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  /* tabs */
+  .tabs{max-width:960px;margin:0 auto;padding:6px 18px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tab{border:1px solid var(--border);background:var(--surface);border-radius:10px 10px 0 0;
+    padding:9px 16px;font-size:16px;border-bottom:none}
+  .tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tab .tab-x{margin-left:8px;color:inherit;opacity:.7}
+  /* grid */
+  main{max-width:960px;margin:0 auto;padding:16px 18px 40px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+  .tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    overflow:hidden;cursor:pointer;text-align:left;padding:0;font:inherit;color:inherit}
+  .tile:hover{border-color:var(--accent)}
+  .thumb{height:110px;display:flex;align-items:center;justify-content:center;
+    font-size:44px;font-weight:700;color:rgba(255,255,255,.92)}
+  .thumb.g1{background:linear-gradient(135deg,#8b9bb4,#5f748f)}
+  .thumb.g2{background:linear-gradient(135deg,#7b6a9e,#5c4a7d)}
+  .thumb.g3{background:linear-gradient(135deg,#b07a8a,#8e5568)}
+  .thumb.g4{background:linear-gradient(135deg,#c98d7a,#a96a55)}
+  .thumb.g5{background:linear-gradient(135deg,#d3a0a7,#b57f8c)}
+  .tile .body{padding:10px 12px 12px}
+  .tile .name{font-size:15px;font-weight:600;line-height:1.35;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .tile .desc{font-size:13px;color:var(--muted);margin-top:4px}
+  .tile .row{display:flex;gap:6px;margin-top:8px}
+  .tile .row .view{flex:1}
+  .edit-only{display:none}
+  body.editing .edit-only{display:inline-block}
+  body.editing .tile{cursor:default}
+  .empty{color:var(--muted);padding:30px 0;text-align:center}
+  /* toast */
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
+    background:#2b2620;color:#fff;padding:10px 18px;border-radius:999px;font-size:15px;
+    opacity:0;pointer-events:none;transition:.2s}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  /* modal */
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;
+    align-items:flex-end;justify-content:center}
+  .modal-bg.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-width:640px;
+    max-height:85vh;overflow:auto;padding:18px}
+  .modal h2{font-size:18px;margin:0 0 12px}
+  .modal label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
+  .modal input,.modal textarea{width:100%;font:inherit;font-size:15px;padding:9px 10px;
+    border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text)}
+  .modal textarea{min-height:90px;resize:vertical}
+  .modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+  .modal pre{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:15px;
+    background:var(--bg);border-radius:10px;padding:12px;margin:8px 0}
+  .note{font-size:13px;color:var(--muted);margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>볼트 시범</h1>
+  <p>Vault:Don — 임시 시범 페이지 · SORA 표정 샘플 6개 · 썸네일은 자리 표시자예요</p>
+</header>
+
+<div class="topbar">
+  <span id="count"></span>
+  <span class="spacer"></span>
+  <button id="resetBtn" class="edit-only" type="button">원래대로</button>
+  <button id="editBtn" type="button">편집</button>
+</div>
+
+<div class="tabs" id="tabs"></div>
+
+<main>
+  <div class="grid" id="grid"></div>
+  <p class="note">타일을 누르면 긍정 프롬프트 + UC(부정)가 복사돼요. 편집 모드에서는 탭·타일을 추가·수정·삭제할 수 있어요. 수정 내용은 이 브라우저에만 저장돼요(시범).</p>
+</main>
+
+<div id="toast">복사됨</div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal" id="modal"></div>
+</div>
+
+<script>
+/* ---- 시범 샘플 데이터 (SORA content/scenes/expressions.json에서 가져옴) ---- */
+const SAMPLE = {
+  tabs: [
+    { id: "tab_expr", name: "표정", tiles: [
+      { id:"expr_01", name:"무표정 · 입 다묾", group:"무표정", g:"g1",
+        desc:"무표정 그룹 · 긍정+부정 프롬프트",
+        prompt:"expressionless, closed mouth, looking at viewer, 1.2::calm indifferent blank expression, emotionless gaze, relaxed brows ::",
+        uc:"blush, smile, open mouth, frown, angry, crying" },
+      { id:"expr_32", name:"무표정 · 입 벌림", group:"무표정", g:"g1",
+        desc:"무표정 그룹 · 긍정+부정 프롬프트",
+        prompt:"expressionless, open mouth, looking at viewer, 1.2::blank emotionless face with her mouth slightly open, vacant indifferent gaze, relaxed brows ::",
+        uc:"blush, smile, closed mouth, teeth, tongue, frown, crying" },
+      { id:"expr_02", name:"홍조 없이 경멸하듯 차갑게 쳐다보는 무표정", group:"차가운 눈빛", g:"g2",
+        desc:"차가운 눈빛 그룹 · 긍정+부정 프롬프트",
+        prompt:"expressionless, closed mouth, narrowed eyes, looking down, looking at viewer, 1.2::cold contemptuous blank stare, faint disdain in her narrowed eyes, chin slightly raised ::",
+        uc:"blush, smile, open mouth, crying, embarrassed" },
+      { id:"expr_13", name:"비웃으며 매도하는 얼굴", group:"비웃는 표정", g:"g3",
+        desc:"비웃는 표정 그룹 · 긍정+부정 프롬프트",
+        prompt:"smirk, smug, open mouth, half-closed eyes, looking down, looking at viewer, 1.25::mocking sneer, condescending smirk while scolding the viewer, contemptuous half-lidded eyes ::",
+        uc:"blush, embarrassed, gentle smile, crying" },
+      { id:"expr_35", name:"얼굴을 붉힌 채 혐오하며 쳐다보는 얼굴", group:"매도 · 경멸", g:"g4",
+        desc:"매도 · 경멸 그룹 · 긍정+부정 프롬프트",
+        prompt:"blush, disgust, frown, closed mouth, narrowed eyes, looking at viewer, 1.25::flushed cheeks yet a disgusted glare, embarrassed and contemptuous at the same time, furrowed brows, lips pursed in revulsion ::",
+        uc:"smile, open mouth, crying, smug" },
+      { id:"expr_48", name:"홍조를 띠고 살짝 부끄러워하며 웃는 얼굴 · 입 다묾", group:"부끄러워하는 표정", g:"g5",
+        desc:"부끄러워하는 표정 그룹 · 긍정+부정 프롬프트",
+        prompt:"blush, shy, smile, closed mouth, looking at viewer, 1.2::rosy flushed cheeks, a small bashful smile with her lips closed, gentle shy eyes, a little embarrassed ::",
+        uc:"smug, smirk, open mouth, teeth, laughing, expressionless, angry, frown, crying, tears" }
+    ]}
+  ]
+};
+
+const KEY = "vaultPilotV1";
+let data, activeTab, editing = false;
+
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    data = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(SAMPLE));
+  }catch(e){ data = JSON.parse(JSON.stringify(SAMPLE)); }
+  activeTab = data.tabs[0] ? data.tabs[0].id : null;
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(data)); }
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"), 1600);
+}
+function copyText(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>toast("복사됨"), ()=>toast("복사가 안 됐어요"));
+  }else{
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); toast("복사됨"); }
+    catch(e){ toast("복사가 안 됐어요"); }
+    document.body.removeChild(ta);
+  }
+}
+function copyTile(t){
+  copyText(t.prompt + "\nUC: " + t.uc);
+}
+function esc(s){
+  return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function renderTabs(){
+  const wrap = document.getElementById("tabs");
+  wrap.innerHTML = "";
+  data.tabs.forEach(tab=>{
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tab" + (tab.id === activeTab ? " active" : "");
+    b.innerHTML = esc(tab.name) +
+      (editing ? ' <span class="tab-x" data-act="rename" title="이름 변경">✎</span>' +
+                 ' <span class="tab-x" data-act="del" title="탭 삭제">✕</span>' : "");
+    b.addEventListener("click", e=>{
+      const act = e.target.dataset.act;
+      if(act === "rename"){ e.stopPropagation(); renameTab(tab); return; }
+      if(act === "del"){ e.stopPropagation(); deleteTab(tab); return; }
+      activeTab = tab.id; render();
+    });
+    wrap.appendChild(b);
+  });
+  if(editing){
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "tab"; add.textContent = "+ 탭 추가";
+    add.addEventListener("click", ()=>{
+      const name = prompt("새 탭 이름");
+      if(!name) return;
+      data.tabs.push({ id:"tab_" + Date.now(), name:name.trim(), tiles:[] });
+      activeTab = data.tabs[data.tabs.length-1].id; save(); render();
+    });
+    wrap.appendChild(add);
+  }
+}
+
+function renderGrid(){
+  const grid = document.getElementById("grid");
+  const tab = data.tabs.find(t=>t.id === activeTab);
+  document.getElementById("count").textContent =
+    tab ? tab.name + " · " + tab.tiles.length + "개" : "";
+  grid.innerHTML = "";
+  if(!tab){ grid.innerHTML = '<p class="empty">탭이 없어요. 탭을 추가해 주세요.</p>'; return; }
+  if(tab.tiles.length === 0){
+    grid.innerHTML = '<p class="empty">아직 타일이 없어요.</p>';
+  }
+  tab.tiles.forEach(t=>{
+    const el = document.createElement("div");
+    el.className = "tile";
+    el.innerHTML =
+      '<div class="thumb ' + esc(t.g || "g1") + '">' + esc(t.name.charAt(0)) + '</div>' +
+      '<div class="body">' +
+        '<div class="name">' + esc(t.name) + '</div>' +
+        '<div class="desc">' + esc(t.desc || t.group || "") + '</div>' +
+        '<div class="row">' +
+          '<button type="button" class="small view">프롬프트 보기</button>' +
+          (editing ? '<button type="button" class="small" data-act="edit">수정</button>' +
+                     '<button type="button" class="small" data-act="del">삭제</button>' : '') +
+        '</div>' +
+      '</div>';
+    el.addEventListener("click", e=>{
+      const act = e.target.dataset.act;
+      if(e.target.classList.contains("view")){ e.stopPropagation(); viewTile(t); return; }
+      if(act === "edit"){ e.stopPropagation(); editTile(tab, t); return; }
+      if(act === "del"){ e.stopPropagation(); deleteTile(tab, t); return; }
+      if(!editing) copyTile(t);
+    });
+    grid.appendChild(el);
+  });
+  if(editing){
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "tile";
+    add.innerHTML = '<div class="thumb g1">+</div><div class="body"><div class="name">+ 타일 추가</div><div class="desc">새 타일을 만듭니다</div></div>';
+    add.addEventListener("click", ()=>editTile(tab, null));
+    grid.appendChild(add);
+  }
+}
+
+function render(){ renderTabs(); renderGrid(); }
+
+/* ---- modal ---- */
+const modalBg = document.getElementById("modalBg");
+const modal = document.getElementById("modal");
+function openModal(html){ modal.innerHTML = html; modalBg.classList.add("open"); }
+function closeModal(){ modalBg.classList.remove("open"); }
+modalBg.addEventListener("click", e=>{ if(e.target === modalBg) closeModal(); });
+
+function viewTile(t){
+  openModal(
+    '<h2>' + esc(t.name) + '</h2>' +
+    '<p style="color:var(--muted);font-size:14px;margin:0">' + esc(t.desc || t.group || "") + '</p>' +
+    '<label>긍정 프롬프트</label><pre>' + esc(t.prompt) + '</pre>' +
+    '<label>UC (부정)</label><pre>' + esc(t.uc) + '</pre>' +
+    '<div class="actions"><button type="button" id="mCopy" class="primary">복사</button>' +
+    '<button type="button" id="mClose">닫기</button></div>');
+  document.getElementById("mCopy").addEventListener("click", ()=>{ copyTile(t); closeModal(); });
+  document.getElementById("mClose").addEventListener("click", closeModal);
+}
+
+function editTile(tab, t){
+  const isNew = !t;
+  const v = t || { name:"", group:"", desc:"", prompt:"", uc:"", g:"g1" };
+  openModal(
+    '<h2>' + (isNew ? "타일 추가" : "타일 수정") + '</h2>' +
+    '<label>이름</label><input id="fName" value="' + esc(v.name) + '">' +
+    '<label>그룹</label><input id="fGroup" value="' + esc(v.group) + '">' +
+    '<label>한 줄 설명</label><input id="fDesc" value="' + esc(v.desc) + '">' +
+    '<label>긍정 프롬프트</label><textarea id="fPrompt">' + esc(v.prompt) + '</textarea>' +
+    '<label>UC (부정)</label><textarea id="fUc">' + esc(v.uc) + '</textarea>' +
+    '<div class="actions"><button type="button" id="mCancel">취소</button>' +
+    '<button type="button" id="mSave" class="primary">저장</button></div>');
+  document.getElementById("mCancel").addEventListener("click", closeModal);
+  document.getElementById("mSave").addEventListener("click", ()=>{
+    const name = document.getElementById("fName").value.trim();
+    if(!name){ toast("이름을 입력해 주세요"); return; }
+    const vals = {
+      name,
+      group: document.getElementById("fGroup").value.trim(),
+      desc: document.getElementById("fDesc").value.trim(),
+      prompt: document.getElementById("fPrompt").value.trim(),
+      uc: document.getElementById("fUc").value.trim()
+    };
+    if(isNew){
+      tab.tiles.push(Object.assign({ id:"tile_" + Date.now(), g:"g1" }, vals));
+    }else{
+      Object.assign(t, vals);
+    }
+    save(); closeModal(); render(); toast("저장됨");
+  });
+}
+
+function deleteTile(tab, t){
+  if(!confirm("'" + t.name + "' 타일을 삭제할까요?")) return;
+  tab.tiles = tab.tiles.filter(x=>x.id !== t.id);
+  save(); render(); toast("삭제됨");
+}
+function renameTab(tab){
+  const name = prompt("탭 이름", tab.name);
+  if(!name) return;
+  tab.name = name.trim(); save(); render();
+}
+function deleteTab(tab){
+  if(data.tabs.length <= 1){ toast("마지막 탭은 지울 수 없어요"); return; }
+  if(!confirm("'" + tab.name + "' 탭을 삭제할까요? 타일도 함께 사라져요.")) return;
+  data.tabs = data.tabs.filter(x=>x.id !== tab.id);
+  activeTab = data.tabs[0].id; save(); render(); toast("삭제됨");
+}
+
+document.getElementById("editBtn").addEventListener("click", ()=>{
+  editing = !editing;
+  document.body.classList.toggle("editing", editing);
+  document.getElementById("editBtn").textContent = editing ? "편집 끝" : "편집";
+  document.getElementById("editBtn").classList.toggle("on", editing);
+  render();
+});
+document.getElementById("resetBtn").addEventListener("click", ()=>{
+  if(!confirm("수정한 내용을 버리고 시범 샘플 6개로 되돌릴까요?")) return;
+  localStorage.removeItem(KEY);
+  load(); save(); render(); toast("원래대로 되돌렸어요");
+});
+
+load(); render();
+</script>
+</body>
+</html>
