@@ -6,93 +6,100 @@
 <title>볼트 시범 — Vault:Don</title>
 <style>
   :root{
-    --bg:#f7f3ec; --surface:#fffdf8; --text:#2b2620; --muted:#8a8175;
-    --border:#e3dccf; --accent:#7b5aa6; --accent-soft:#efe8f7;
-    --danger:#b3402e; --radius:14px;
+    --bg:#f2f1ee; --surface:#ffffff; --text:#22201c; --muted:#7a756b;
+    --border:#d8d4cb; --gold:#9a7414; --gold-soft:#f6ecd2;
+    --ink:#23272e; --danger:#a33327; --radius:6px;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);
     font-family:-apple-system,"Segoe UI","Noto Sans KR",sans-serif;font-size:16px;line-height:1.5}
-  header{padding:20px 18px 8px;max-width:960px;margin:0 auto}
-  h1{font-size:22px;margin:0 0 4px}
-  header p{margin:0;color:var(--muted);font-size:14px}
+  /* dark header bar — vault identity */
+  header{background:var(--ink);color:#f5f2ea;padding:16px 18px}
+  header .inner{max-width:960px;margin:0 auto}
+  header .kicker{font-size:12px;letter-spacing:.18em;color:#d9b45b;font-weight:700}
+  header h1{font-size:22px;margin:2px 0 0}
+  header p{margin:4px 0 0;color:#b9b4a8;font-size:14px}
   .topbar{max-width:960px;margin:0 auto;padding:10px 18px;display:flex;gap:8px;align-items:center}
   .topbar .spacer{flex:1}
+  #count{font-size:14px;color:var(--muted)}
   button{font:inherit;cursor:pointer;border:1px solid var(--border);background:var(--surface);
-    color:var(--text);border-radius:10px;padding:8px 14px}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  button.danger{color:var(--danger);border-color:#e5c4bd}
-  button.small{padding:4px 10px;font-size:14px;border-radius:8px}
-  button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+    color:var(--text);border-radius:var(--radius);padding:7px 12px}
+  button.primary{background:var(--gold);border-color:var(--gold);color:#fff}
+  button.danger{color:var(--danger);border-color:#e2c0ba}
+  button.small{padding:3px 9px;font-size:13px}
+  button.textbtn{border:none;background:none;color:var(--muted);text-decoration:underline;padding:4px}
   /* tabs */
-  .tabs{max-width:960px;margin:0 auto;padding:6px 18px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .tab{border:1px solid var(--border);background:var(--surface);border-radius:10px 10px 0 0;
-    padding:9px 16px;font-size:16px;border-bottom:none}
-  .tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
-  .tab .tab-x{margin-left:8px;color:inherit;opacity:.7}
+  .tabs{max-width:960px;margin:0 auto;padding:8px 18px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .tab{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius) var(--radius) 0 0;
+    padding:8px 14px;font-size:15px;border-bottom:none}
+  .tab.active{background:var(--ink);border-color:var(--ink);color:#f5f2ea}
+  .tab .tab-x{margin-left:6px;color:inherit;opacity:.65;font-size:13px}
+  .tab.addtab{color:var(--gold);border-style:dashed}
   /* grid */
-  main{max-width:960px;margin:0 auto;padding:16px 18px 40px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+  main{max-width:960px;margin:0 auto;padding:14px 18px 40px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
   .tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    overflow:hidden;cursor:pointer;text-align:left;padding:0;font:inherit;color:inherit}
-  .tile:hover{border-color:var(--accent)}
-  .thumb{height:110px;display:flex;align-items:center;justify-content:center;
-    font-size:44px;font-weight:700;color:rgba(255,255,255,.92)}
-  .thumb.g1{background:linear-gradient(135deg,#8b9bb4,#5f748f)}
-  .thumb.g2{background:linear-gradient(135deg,#7b6a9e,#5c4a7d)}
-  .thumb.g3{background:linear-gradient(135deg,#b07a8a,#8e5568)}
-  .thumb.g4{background:linear-gradient(135deg,#c98d7a,#a96a55)}
-  .thumb.g5{background:linear-gradient(135deg,#d3a0a7,#b57f8c)}
-  .tile .body{padding:10px 12px 12px}
+    overflow:hidden;text-align:left;padding:0;font:inherit;color:inherit}
+  .tile:hover{border-color:var(--gold)}
+  .thumb{height:96px;display:flex;align-items:center;justify-content:center;
+    font-size:40px;font-weight:700;color:rgba(255,255,255,.92)}
+  .thumb.g1{background:linear-gradient(135deg,#5b6b7f,#3d4a5c)}
+  .thumb.g2{background:linear-gradient(135deg,#6d5a8e,#4c3f66)}
+  .thumb.g3{background:linear-gradient(135deg,#96586a,#6f3f4d)}
+  .thumb.g4{background:linear-gradient(135deg,#a5714f,#7d5238)}
+  .thumb.g5{background:linear-gradient(135deg,#b08a4f,#8a6a35)}
+  .tile .body{padding:10px 11px 11px}
   .tile .name{font-size:15px;font-weight:600;line-height:1.35;
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .tile .desc{font-size:13px;color:var(--muted);margin-top:4px}
-  .tile .row{display:flex;gap:6px;margin-top:8px}
-  .tile .row .view{flex:1}
-  .edit-only{display:none}
-  body.editing .edit-only{display:inline-block}
-  body.editing .tile{cursor:default}
+  .tile .desc{font-size:13px;color:var(--muted);margin-top:3px}
+  .tile .row{display:flex;gap:5px;margin-top:8px}
+  .tile .row button{flex:1;padding:3px 0;font-size:13px;text-align:center}
+  .tile .row button.danger{flex:0 0 auto;padding:3px 9px}
   .empty{color:var(--muted);padding:30px 0;text-align:center}
   /* toast */
-  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
-    background:#2b2620;color:#fff;padding:10px 18px;border-radius:999px;font-size:15px;
-    opacity:0;pointer-events:none;transition:.2s}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(12px);
+    background:var(--ink);color:#fff;padding:9px 16px;border-radius:var(--radius);font-size:15px;
+    opacity:0;pointer-events:none;transition:.18s}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   /* modal */
-  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;
     align-items:flex-end;justify-content:center}
   .modal-bg.open{display:flex}
-  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-width:640px;
+  .modal{background:var(--surface);border-radius:10px 10px 0 0;width:100%;max-width:640px;
     max-height:85vh;overflow:auto;padding:18px}
-  .modal h2{font-size:18px;margin:0 0 12px}
+  .modal h2{font-size:18px;margin:0 0 10px}
   .modal label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
   .modal input,.modal textarea{width:100%;font:inherit;font-size:15px;padding:9px 10px;
-    border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text)}
+    border:1px solid var(--border);border-radius:var(--radius);background:#fff;color:var(--text)}
   .modal textarea{min-height:90px;resize:vertical}
   .modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   .modal pre{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:15px;
-    background:var(--bg);border-radius:10px;padding:12px;margin:8px 0}
+    background:var(--bg);border-radius:var(--radius);padding:12px;margin:8px 0}
   .note{font-size:13px;color:var(--muted);margin-top:20px}
 </style>
 </head>
 <body>
 <header>
-  <h1>볼트 시범</h1>
-  <p>Vault:Don — 임시 시범 페이지 · SORA 표정 샘플 6개 · 썸네일은 자리 표시자예요</p>
+  <div class="inner">
+    <div class="kicker">VAULT : DON</div>
+    <h1>볼트 시범</h1>
+    <p>임시 시범 페이지 · SORA 표정 샘플 6개 · 썸네일은 자리 표시자예요</p>
+  </div>
 </header>
 
 <div class="topbar">
   <span id="count"></span>
   <span class="spacer"></span>
-  <button id="resetBtn" class="edit-only" type="button">원래대로</button>
-  <button id="editBtn" type="button">편집</button>
+  <span style="font-size:13px;color:var(--muted)">타일을 누르면 복사돼요</span>
 </div>
 
 <div class="tabs" id="tabs"></div>
 
 <main>
   <div class="grid" id="grid"></div>
-  <p class="note">타일을 누르면 긍정 프롬프트 + UC(부정)가 복사돼요. 편집 모드에서는 탭·타일을 추가·수정·삭제할 수 있어요. 수정 내용은 이 브라우저에만 저장돼요(시범).</p>
+  <p class="note">각 타일의 수정 버튼으로 그 타일만 고쳐요. 프롬프트 보기로 내용을 확인하고 복사할 수 있어요. 수정 내용은 이 브라우저에만 저장돼요(시범).
+    <button type="button" class="textbtn" id="resetBtn">샘플 6개로 되돌리기</button>
+  </p>
 </main>
 
 <div id="toast">복사됨</div>
@@ -135,7 +142,7 @@ const SAMPLE = {
 };
 
 const KEY = "vaultPilotV1";
-let data, activeTab, editing = false;
+let data, activeTab;
 
 function load(){
   try{
@@ -175,8 +182,10 @@ function renderTabs(){
     const b = document.createElement("button");
     b.type = "button"; b.className = "tab" + (tab.id === activeTab ? " active" : "");
     b.innerHTML = esc(tab.name) +
-      (editing ? ' <span class="tab-x" data-act="rename" title="이름 변경">✎</span>' +
-                 ' <span class="tab-x" data-act="del" title="탭 삭제">✕</span>' : "");
+      (tab.id === activeTab
+        ? ' <span class="tab-x" data-act="rename" title="탭 이름 변경">✎</span>' +
+          ' <span class="tab-x" data-act="del" title="탭 삭제">✕</span>'
+        : "");
     b.addEventListener("click", e=>{
       const act = e.target.dataset.act;
       if(act === "rename"){ e.stopPropagation(); renameTab(tab); return; }
@@ -185,17 +194,15 @@ function renderTabs(){
     });
     wrap.appendChild(b);
   });
-  if(editing){
-    const add = document.createElement("button");
-    add.type = "button"; add.className = "tab"; add.textContent = "+ 탭 추가";
-    add.addEventListener("click", ()=>{
-      const name = prompt("새 탭 이름");
-      if(!name) return;
-      data.tabs.push({ id:"tab_" + Date.now(), name:name.trim(), tiles:[] });
-      activeTab = data.tabs[data.tabs.length-1].id; save(); render();
-    });
-    wrap.appendChild(add);
-  }
+  const add = document.createElement("button");
+  add.type = "button"; add.className = "tab addtab"; add.textContent = "+ 탭";
+  add.addEventListener("click", ()=>{
+    const name = prompt("새 탭 이름");
+    if(!name) return;
+    data.tabs.push({ id:"tab_" + Date.now(), name:name.trim(), tiles:[] });
+    activeTab = data.tabs[data.tabs.length-1].id; save(); render();
+  });
+  wrap.appendChild(add);
 }
 
 function renderGrid(){
@@ -217,27 +224,25 @@ function renderGrid(){
         '<div class="name">' + esc(t.name) + '</div>' +
         '<div class="desc">' + esc(t.desc || t.group || "") + '</div>' +
         '<div class="row">' +
-          '<button type="button" class="small view">프롬프트 보기</button>' +
-          (editing ? '<button type="button" class="small" data-act="edit">수정</button>' +
-                     '<button type="button" class="small" data-act="del">삭제</button>' : '') +
+          '<button type="button" data-act="view">보기</button>' +
+          '<button type="button" data-act="edit">수정</button>' +
+          '<button type="button" class="danger" data-act="del">삭제</button>' +
         '</div>' +
       '</div>';
     el.addEventListener("click", e=>{
       const act = e.target.dataset.act;
-      if(e.target.classList.contains("view")){ e.stopPropagation(); viewTile(t); return; }
+      if(act === "view"){ e.stopPropagation(); viewTile(t); return; }
       if(act === "edit"){ e.stopPropagation(); editTile(tab, t); return; }
       if(act === "del"){ e.stopPropagation(); deleteTile(tab, t); return; }
-      if(!editing) copyTile(t);
+      copyTile(t);
     });
     grid.appendChild(el);
   });
-  if(editing){
-    const add = document.createElement("button");
-    add.type = "button"; add.className = "tile";
-    add.innerHTML = '<div class="thumb g1">+</div><div class="body"><div class="name">+ 타일 추가</div><div class="desc">새 타일을 만듭니다</div></div>';
-    add.addEventListener("click", ()=>editTile(tab, null));
-    grid.appendChild(add);
-  }
+  const add = document.createElement("button");
+  add.type = "button"; add.className = "tile";
+  add.innerHTML = '<div class="thumb g1">+</div><div class="body"><div class="name">+ 타일 추가</div><div class="desc">새 타일을 만듭니다</div></div>';
+  add.addEventListener("click", ()=>editTile(tab, null));
+  grid.appendChild(add);
 }
 
 function render(){ renderTabs(); renderGrid(); }
@@ -310,13 +315,6 @@ function deleteTab(tab){
   activeTab = data.tabs[0].id; save(); render(); toast("삭제됨");
 }
 
-document.getElementById("editBtn").addEventListener("click", ()=>{
-  editing = !editing;
-  document.body.classList.toggle("editing", editing);
-  document.getElementById("editBtn").textContent = editing ? "편집 끝" : "편집";
-  document.getElementById("editBtn").classList.toggle("on", editing);
-  render();
-});
 document.getElementById("resetBtn").addEventListener("click", ()=>{
   if(!confirm("수정한 내용을 버리고 시범 샘플 6개로 되돌릴까요?")) return;
   localStorage.removeItem(KEY);
