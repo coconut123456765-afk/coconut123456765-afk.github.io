@@ -35,14 +35,28 @@
   .tab.active{background:var(--ink);border-color:var(--ink);color:#f5f2ea}
   .tab .tab-x{margin-left:6px;color:inherit;opacity:.65;font-size:13px}
   .tab.addtab{color:var(--gold);border-style:dashed}
+  /* group chips — level under tabs */
+  .groups{max-width:960px;margin:0 auto;padding:10px 18px 0;display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--border);background:var(--surface);border-radius:999px;
+    padding:5px 12px;font-size:14px}
+  .chip.active{background:var(--ink);border-color:var(--ink);color:#f5f2ea}
+  .chip .n{opacity:.65;font-size:12px;margin-left:4px}
+  .gtag{position:absolute;top:8px;left:8px;background:rgba(35,39,46,.85);color:#f5f2ea;
+    font-size:12px;font-weight:600;padding:2px 8px;border-radius:4px}
+  .dial{width:34px;height:34px;border:3px solid #d9b45b;border-radius:50%;
+    position:relative;flex:0 0 auto}
+  .dial::after{content:"";position:absolute;inset:8px;background:#d9b45b;border-radius:50%}
+  header .inner{display:flex;gap:14px;align-items:center}
+  header .titles{flex:1}
   /* grid */
   main{max-width:960px;margin:0 auto;padding:14px 18px 40px}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-  .tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  .tile{background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--gold);
+    border-radius:var(--radius);
     overflow:hidden;text-align:left;padding:0;font:inherit;color:inherit}
   .tile:hover{border-color:var(--gold)}
-  .thumb{height:96px;display:flex;align-items:center;justify-content:center;
-    font-size:40px;font-weight:700;color:rgba(255,255,255,.92)}
+  .thumb{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;
+    font-size:40px;font-weight:700;color:rgba(255,255,255,.92);position:relative}
   .thumb.g1{background:linear-gradient(135deg,#5b6b7f,#3d4a5c)}
   .thumb.g2{background:linear-gradient(135deg,#6d5a8e,#4c3f66)}
   .thumb.g3{background:linear-gradient(135deg,#96586a,#6f3f4d)}
@@ -81,9 +95,12 @@
 <body>
 <header>
   <div class="inner">
-    <div class="kicker">VAULT : DON</div>
-    <h1>볼트 시범</h1>
-    <p>임시 시범 페이지 · SORA 표정 샘플 6개 · 썸네일은 자리 표시자예요</p>
+    <div class="titles">
+      <div class="kicker">VAULT : DON</div>
+      <h1>볼트 시범</h1>
+      <p>임시 시범 페이지 · SORA 표정 샘플 6개 · 썸네일은 자리 표시자예요</p>
+    </div>
+    <div class="dial" title="금고 다이얼"></div>
   </div>
 </header>
 
@@ -94,6 +111,7 @@
 </div>
 
 <div class="tabs" id="tabs"></div>
+<div class="groups" id="groups"></div>
 
 <main>
   <div class="grid" id="grid"></div>
@@ -142,7 +160,7 @@ const SAMPLE = {
 };
 
 const KEY = "vaultPilotV1";
-let data, activeTab;
+let data, activeTab, selectedGroup = "전체";
 
 function load(){
   try{
@@ -190,7 +208,7 @@ function renderTabs(){
       const act = e.target.dataset.act;
       if(act === "rename"){ e.stopPropagation(); renameTab(tab); return; }
       if(act === "del"){ e.stopPropagation(); deleteTab(tab); return; }
-      activeTab = tab.id; render();
+      activeTab = tab.id; selectedGroup = "전체"; render();
     });
     wrap.appendChild(b);
   });
@@ -200,9 +218,30 @@ function renderTabs(){
     const name = prompt("새 탭 이름");
     if(!name) return;
     data.tabs.push({ id:"tab_" + Date.now(), name:name.trim(), tiles:[] });
-    activeTab = data.tabs[data.tabs.length-1].id; save(); render();
+    activeTab = data.tabs[data.tabs.length-1].id; selectedGroup = "전체"; save(); render();
   });
   wrap.appendChild(add);
+}
+
+function renderGroups(){
+  const wrap = document.getElementById("groups");
+  const tab = data.tabs.find(t=>t.id === activeTab);
+  wrap.innerHTML = "";
+  if(!tab) return;
+  const groups = [];
+  tab.tiles.forEach(t=>{
+    const g = t.group || "기타";
+    if(!groups.includes(g)) groups.push(g);
+  });
+  ["전체"].concat(groups).forEach(g=>{
+    const n = g === "전체" ? tab.tiles.length
+      : tab.tiles.filter(t=>(t.group || "기타") === g).length;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip" + (g === selectedGroup ? " active" : "");
+    b.innerHTML = esc(g) + '<span class="n">' + n + '</span>';
+    b.addEventListener("click", ()=>{ selectedGroup = g; render(); });
+    wrap.appendChild(b);
+  });
 }
 
 function renderGrid(){
@@ -212,14 +251,16 @@ function renderGrid(){
     tab ? tab.name + " · " + tab.tiles.length + "개" : "";
   grid.innerHTML = "";
   if(!tab){ grid.innerHTML = '<p class="empty">탭이 없어요. 탭을 추가해 주세요.</p>'; return; }
-  if(tab.tiles.length === 0){
-    grid.innerHTML = '<p class="empty">아직 타일이 없어요.</p>';
+  const shown = tab.tiles.filter(t=>selectedGroup === "전체" || (t.group || "기타") === selectedGroup);
+  if(shown.length === 0){
+    grid.innerHTML = '<p class="empty">' +
+      (tab.tiles.length === 0 ? "아직 타일이 없어요." : "이 그룹에 타일이 없어요.") + '</p>';
   }
-  tab.tiles.forEach(t=>{
+  shown.forEach(t=>{
     const el = document.createElement("div");
     el.className = "tile";
     el.innerHTML =
-      '<div class="thumb ' + esc(t.g || "g1") + '">' + esc(t.name.charAt(0)) + '</div>' +
+      '<div class="thumb ' + esc(t.g || "g1") + '"><span class="gtag">' + esc(t.group || "기타") + '</span>' + esc(t.name.charAt(0)) + '</div>' +
       '<div class="body">' +
         '<div class="name">' + esc(t.name) + '</div>' +
         '<div class="desc">' + esc(t.desc || t.group || "") + '</div>' +
@@ -245,7 +286,7 @@ function renderGrid(){
   grid.appendChild(add);
 }
 
-function render(){ renderTabs(); renderGrid(); }
+function render(){ renderTabs(); renderGroups(); renderGrid(); }
 
 /* ---- modal ---- */
 const modalBg = document.getElementById("modalBg");
