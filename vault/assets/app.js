@@ -11,7 +11,7 @@ var TILESIZE_KEY = 'vault-tilesize';
 var CLOUD_NAME = 'x4eukv2d';
 var UPLOAD_PRESET = 'Unsigned';
 var PAGE = 96;
-var FIRST_TABS = 7;
+var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레일/더보기는 탭별 more 플래그로 정한다.
 
 /* ---------- 시리즈 기준 (PLAN.md 기준값, 런타임에 prompt 괄호에서 파생) ---------- */
 var SERIES = [
@@ -383,6 +383,7 @@ function overlayChangedCount() {
   if (!state.overlay) return 0;
   var n = Object.keys(state.overlay.changedTabs || {}).length;
   if (state.overlay.tabOrder) n += 1;
+  if (state.overlay.moreTabIds) n += 1;
   if (state.overlay.deletedTabs) n += state.overlay.deletedTabs.length;
   if (state.overlay.tabsMetaChanged) n += 1;
   return n;
@@ -416,6 +417,12 @@ function applyOverlay() {
     var ordered = o.tabOrder.filter(function (id) { return known[id]; });
     state.tabs.forEach(function (t) { if (ordered.indexOf(t.id) === -1) ordered.push(t.id); });
     state.tabOrder = ordered;
+  }
+  // 더보기 소속 오버레이 적용 (토글한 뒤 저장 전 다시 열어도 반영되게)
+  if (Array.isArray(o.moreTabIds)) {
+    var moreSet = {};
+    o.moreTabIds.forEach(function (id) { moreSet[id] = 1; });
+    state.tabs.forEach(function (t) { t.more = !!moreSet[t.id]; });
   }
 }
 
@@ -480,6 +487,14 @@ function tabById(id) {
 function orderedTabs() {
   return state.tabOrder.map(function (id) { return tabById(id); }).filter(Boolean);
 }
+/* 레일/더보기는 탭별 more 플래그로 정한다 (tabs.json의 more: true = 더보기).
+   순서는 전체 순서(tabOrder)를 그대로 따른다. */
+function railTabList() {
+  return orderedTabs().filter(function (t) { return !t.more; });
+}
+function moreTabList() {
+  return orderedTabs().filter(function (t) { return !!t.more; });
+}
 function tileCountOf(tab) {
   var loaded = state.tiles[tab.id];
   return loaded ? loaded.length : (tab.tileCount || 0);
@@ -488,11 +503,11 @@ function tileCountOf(tab) {
 function renderTabs() {
   var strip = $('tabStrip');
   strip.innerHTML = '';
-  // 탭 줄에는 앞 7개만 (RAIL_TAB_COUNT=7, 프로토타입과 동일).
+  // 탭 줄에는 more 플래그가 없는 탭만 순서대로 (보기).
   // 더보기 소속 활성 탭은 레일에도 추가된다 (프로토타입 구조).
   // 순서 변경 모드에서는 전부 렌더링해 드래그할 수 있게 한다.
   var list = orderedTabs();
-  var visible = list.slice(0, FIRST_TABS);
+  var visible = railTabList();
   if (!state.reorderMode && state.activeTabId != null && visible.every(function (t) { return t.id !== state.activeTabId; })) {
     var active = tabById(state.activeTabId);
     if (active) visible.push(active);
@@ -508,14 +523,27 @@ function renderTabs() {
     var num = String(list.indexOf(tab) + 1).padStart(2, '0');
     b.innerHTML = '<span class="tab-num">' + num + '</span>' + esc(tab.name) + ' <span class="tab-count">' + tileCountOf(tab) + '</span>';
     b.addEventListener('click', function () { if (!state._dragged) selectTab(tab.id, true); });
-    strip.appendChild(b);
+    if (!state.reorderMode) { strip.appendChild(b); return; }
+    // 순서 변경 모드: 탭 옆에 보기/더보기 토글을 붙인다 (버튼 안에 버튼을 넣을 수 없어서 래퍼로 묶는다).
+    var wrap = document.createElement('span');
+    wrap.className = 'tab-item';
+    wrap.appendChild(b);
+    var tg = document.createElement('button');
+    tg.type = 'button';
+    tg.className = 'rail-toggle' + (tab.more ? ' is-more' : ' is-rail');
+    tg.setAttribute('aria-pressed', String(!tab.more));
+    tg.title = tab.more ? '누르면 보기에 남깁니다' : '누르면 더보기로 보냅니다';
+    tg.textContent = tab.more ? '더보기' : '보기';
+    tg.addEventListener('click', function (e) { e.stopPropagation(); toggleTabMore(tab.id); });
+    wrap.appendChild(tg);
+    strip.appendChild(wrap);
   });
   // '+ 탭 추가' 버튼은 레일 안, 마지막 탭 뒤에 둔다 (프로토타입 구조).
   // 그래야 탭 줄 밖 고정 버튼이 레일을 좁혀 7번째 탭을 가리는 일이 없다.
   if (addTabBtnEl) strip.appendChild(addTabBtnEl);
   // 활성 탭이 더보기 소속이면 더보기 버튼도 황동으로 표시한다 (프로토타입과 동일).
-  var inMore = state.activeTabId != null && !state.reorderMode &&
-    list.slice(0, FIRST_TABS).every(function (t) { return t.id !== state.activeTabId; });
+  var activeTab = state.activeTabId != null ? tabById(state.activeTabId) : null;
+  var inMore = !!activeTab && !!activeTab.more && !state.reorderMode;
   $('moreBtn').classList.toggle('more-active', inMore);
   renderMoreMenu();
   var active = strip.querySelector('[data-tab-id="' + state.activeTabId + '"]');
@@ -525,7 +553,7 @@ function renderMoreMenu() {
   var menu = $('moreMenu');
   menu.innerHTML = '';
   var list = orderedTabs();
-  list.slice(FIRST_TABS).forEach(function (tab) {
+  moreTabList().forEach(function (tab) {
     var b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
@@ -828,6 +856,22 @@ function renameTab(tabId) {
   updateSaveBtn();
   renderAll();
   toast('탭 이름을 바꿨어요 (저장 대기 중)');
+}
+
+/* 탭별 보기/더보기 전환 (탭 순서 편집 화면에서 탭 옆 버튼으로 바꾼다).
+   더보기 소속은 tabs.json의 more 플래그로 저장되고, 저장 전에는 오버레이의
+   moreTabIds로 스테이징된다. GitHub 저장 시 tabs.json에 함께 나간다. */
+function toggleTabMore(tabId) {
+  var tab = tabById(tabId);
+  if (!tab) return;
+  tab.more = !tab.more;
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  state.overlay.moreTabIds = moreTabList().map(function (t) { return t.id; });
+  state.overlay.tabsMetaChanged = true;
+  saveOverlay();
+  updateSaveBtn();
+  renderTabs();
+  toast('“' + tab.name + '”을(를) ' + (tab.more ? '더보기로 보냈어요' : '보기에 남겼어요') + ' (저장 대기 중)');
 }
 
 /* 탭 삭제 (프로토타입의 탭 정보 행과 동일).
@@ -1190,7 +1234,11 @@ function changedFiles() {
   if (files.length || hasMeta) {
     var order = o.tabOrder || state.tabOrder;
     var tabs = order.map(function (id) { return tabById(id); }).filter(Boolean)
-      .map(function (t) { return { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount }; });
+      .map(function (t) {
+        var entry = { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount };
+        if (t.more) entry.more = true;
+        return entry;
+      });
     files.push({ path: 'vault/data/tabs.json', content: JSON.stringify({ dataVersion: state.dataVersion + 1, tabs: tabs }), label: 'tabs.json' });
   }
   // 썸네일은 Cloudinary에 있으므로 GitHub 커밋 대상이 아니다 (JSON만 저장).
@@ -1441,7 +1489,7 @@ function init() {
     $('reorderBtn').setAttribute('aria-pressed', String(state.reorderMode));
     $('tabStrip').classList.toggle('reorder-on', state.reorderMode);
     $('reorderBtn').textContent = state.reorderMode ? '✓ 순서 변경 중…' : '↕ 탭 순서';
-    if (state.reorderMode) toast('탭을 드래그해서 순서를 바꿔요. 끝나면 버튼을 다시 눌러요.');
+    if (state.reorderMode) toast('탭을 드래그해서 순서를 바꿔요. 탭 옆 보기/더보기 버튼으로 레일 표시도 바꿀 수 있어요.');
   });
   setupReorder();
 

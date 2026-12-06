@@ -169,6 +169,16 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .tab.drop-after { box-shadow: 3px 0 0 var(--brass); }
 .reorder-on .tab { cursor: grab; border-style: dashed; }
 .reorder-on .tab:active { cursor: grabbing; }
+/* 순서 변경 모드의 탭 옆 보기/더보기 토글 (작은 두 상태 버튼, 모바일도 탭 가능).
+   보기 = 황동(레일에 남음), 더보기 = 평범(더보기로 보냄). */
+.tab-item { flex: 0 0 auto; display: flex; align-items: center; }
+.rail-toggle {
+  flex: 0 0 auto; min-width: 48px; min-height: 44px; padding: 6px 10px; margin-left: 4px;
+  border: 1px solid var(--border); border-radius: 3px; background: var(--plate2); color: var(--muted);
+  font-size: 14px; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif;
+  cursor: pointer; white-space: nowrap; touch-action: manipulation;
+}
+.rail-toggle.is-rail { background: var(--brass); color: var(--on-accent); border-color: var(--brass); font-weight: 700; }
 .tab-add {
   flex: 0 0 auto; padding: 12px 16px; border: 1px dashed var(--border); border-radius: 3px 3px 0 0;
   background: transparent; color: var(--muted); white-space: nowrap;
