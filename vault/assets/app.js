@@ -77,7 +77,9 @@ var state = {
   overlay: null,       // {baseVersion, changedTabs, tabOrder, thumbs}
   editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
   pendingThumb: null,  // {key, dataUrl, size, note}
-  detailTile: null
+  detailTile: null,
+  trunkTiles: [],      // 트렁크 미러 타일 (의상 탭 표시용, 저장 대상 아님)
+  trunkLoaded: false   // 미러 파일 로드 완료 여부
 };
 
 var $ = function (id) { return document.getElementById(id); };
@@ -436,6 +438,51 @@ function fetchJson(path) {
 /* tiles-18.json(캐릭터 10,217개)은 깃헙 MCP 전송 상한을 넘겨서 2개 청크로 나눠 저장한다.
    로드·저장 모두 이 표를 따른다. 청크 경계는 앞쪽 절반(ceil)이다. */
 var TILE_CHUNKS = { 18: ['tiles-18a.json', 'tiles-18b.json'] };
+
+/* ---------- 트렁크 미러 (의상 탭) ----------
+   트렁크 복장을 Vault 타일로 복사해서 넣는 게 아니라, 트렁크 export 파일을
+   data/trunk-costume.json으로 복사해 두고 읽어서 보여주는 미러링이다.
+   미러 타일은 state.trunkTiles에만 두고 state.tiles[5]에는 안 넣는다 —
+   그래야 편집·저장(overlay·tabs.json)이 Vault 타일 42개만 건드린다.
+   속옷(costume-underwear)은 미러링하지 않는다 (Don 결정 대기).
+   새로고침 방법: trunk-costume-all.json에서 costume-general만 골라
+   data/trunk-costume.json으로 다시 복사해 푸시하면 된다. */
+var MIRROR_TAB_ID = 5;               // 의상 탭
+var TRUNK_MIRROR_ID_BASE = 900000;   // 미러 타일 id 범위 (Vault 타일 390~431과 겹치지 않음)
+var TRUNK_MIRROR_FILE = 'data/trunk-costume.json';
+function trunkToTile(t, i) {
+  return {
+    id: TRUNK_MIRROR_ID_BASE + i + 1,
+    tabId: MIRROR_TAB_ID,
+    name: t.name || t.source_id || '',
+    prompt: t.prompt || '',
+    uc: '',
+    keyword: '',
+    description: '',
+    grp: t.group || 'costume-general',
+    series: '',
+    postCount: 0,
+    thumb: '',
+    mirror: true
+  };
+}
+function loadTrunkMirror() {
+  if (state.trunkLoaded) return Promise.resolve(state.trunkTiles || []);
+  return fetchJson(TRUNK_MIRROR_FILE).then(function (data) {
+    var arr = (data && Array.isArray(data.tiles)) ? data.tiles : (Array.isArray(data) ? data : []);
+    // 속옷은 파일에 들어 있어도 표시하지 않는다 (Don 결정 대기) — 이중 차단
+    var general = arr.filter(function (t) { return t.group === 'costume-general'; });
+    state.trunkTiles = general.map(trunkToTile);
+    state.trunkLoaded = true;
+    return state.trunkTiles;
+  }).catch(function (err) {
+    state.trunkTiles = [];
+    state.trunkLoaded = true; // 실패해도 다시 시도하지 않음 (새로고침 시 재시도)
+    if (window.console && console.warn) console.warn('트렁크 미러 로드 실패:', err);
+    toast('트렁크 미러를 불러오지 못했어요 — 의상 42개만 보여요');
+    return [];
+  });
+}
 function loadTabTiles(tabId) {
   if (state.loadedTabs[tabId]) return Promise.resolve(state.tiles[tabId] || []);
   var chunks = TILE_CHUNKS[tabId];
@@ -446,14 +493,25 @@ function loadTabTiles(tabId) {
         return out;
       })
     : fetchJson('data/tiles-' + tabId + '.json');
-  return p.then(function (arr) {
+  var vaultDone = p.then(function (arr) {
     state.tiles[tabId] = Array.isArray(arr) ? arr : [];
-    state.loadedTabs[tabId] = true;
-    return state.tiles[tabId];
   }).catch(function () {
     state.tiles[tabId] = [];
+  });
+  var all = vaultDone;
+  if (tabId === MIRROR_TAB_ID) {
+    // 의상 탭은 Vault 타일에 트렁크 미러를 합쳐서 보여준다.
+    // 미러가 늦게 도착해도 개수·칩·격자·전체 검색에 바로 반영한다.
+    all = vaultDone.then(function () {
+      return loadTrunkMirror().then(function () {
+        renderAll();
+        refreshGlobalIfVisible();
+      });
+    });
+  }
+  return all.then(function () {
     state.loadedTabs[tabId] = true;
-    return [];
+    return state.tiles[tabId];
   });
 }
 function preloadAll() {
@@ -497,7 +555,10 @@ function moreTabList() {
 }
 function tileCountOf(tab) {
   var loaded = state.tiles[tab.id];
-  return loaded ? loaded.length : (tab.tileCount || 0);
+  var n = loaded ? loaded.length : (tab.tileCount || 0);
+  // 의상 탭은 미러 타일 984개를 더한 개수를 표시한다 (저장되는 tileCount는 42 그대로)
+  if (tab.id === MIRROR_TAB_ID) n += (state.trunkTiles || []).length;
+  return n;
 }
 
 function renderTabs() {
@@ -571,13 +632,20 @@ function renderMoreMenu() {
   });
 }
 
-function currentTiles() { return state.tiles[state.activeTabId] || []; }
+function currentTiles() {
+  var base = state.tiles[state.activeTabId] || [];
+  // 의상 탭은 Vault 타일 + 트렁크 미러를 합쳐서 보여준다
+  if (state.activeTabId === MIRROR_TAB_ID && state.trunkTiles && state.trunkTiles.length) return base.concat(state.trunkTiles);
+  return base;
+}
 function filteredTiles() {
   var tiles = currentTiles();
   var q = state.query.trim();
   var prepared = prepareQuery(q);
   var out = tiles.filter(function (t) {
-    if (state.grpFilter && (t.grp || '') !== state.grpFilter) return false;
+    // 그룹 칩과 같은 정규화 — 칩은 빈 그룹을 '(그룹 없음)'으로 보여준다.
+    // (기존: 빈 그룹 타일은 '(그룹 없음)' 칩을 눌러도 0건이 나왔음 — 의상 탭 42개 전부 해당)
+    if (state.grpFilter && (t.grp || '(그룹 없음)') !== state.grpFilter) return false;
     if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
     return tileMatchesPrepared(t, prepared);
   });
@@ -643,10 +711,12 @@ function tileHtml(tile) {
       '</span></span>';
   }
   // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
+  // 미러 타일(트렁크)은 보기만 — 수정·삭제는 트렁크에서 한다
   var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
-    (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
-    '<button type="button" class="tile-act" data-act="edit">수정</button>' +
-    '<button type="button" class="tile-act danger" data-act="del">삭제</button>';
+    (tile.mirror ? '' :
+      (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
+      '<button type="button" class="tile-act" data-act="edit">수정</button>' +
+      '<button type="button" class="tile-act danger" data-act="del">삭제</button>');
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-body">' + body + '</button>' +
@@ -657,6 +727,10 @@ function tileHtml(tile) {
 function findTile(tabId, id) {
   var arr = (tabId != null && state.tiles[tabId]) ? state.tiles[tabId] : currentTiles();
   for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+  if (tabId === MIRROR_TAB_ID) {
+    var m = state.trunkTiles || [];
+    for (var k = 0; k < m.length; k++) if (m[k].id === id) return m[k];
+  }
   if (tabId != null) {
     var cur = currentTiles();
     for (var j = 0; j < cur.length; j++) if (cur[j].id === id) return cur[j];
@@ -926,7 +1000,10 @@ function runGlobalSearch() {
   var prepared = prepareQuery(q);
   var results = [];
   state.tabs.forEach(function (tab) {
-    (state.tiles[tab.id] || []).forEach(function (t) {
+    // 의상 탭은 미러 타일도 전체 검색에 포함한다
+    var list = (state.tiles[tab.id] || []);
+    if (tab.id === MIRROR_TAB_ID) list = list.concat(state.trunkTiles || []);
+    list.forEach(function (t) {
       if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q) });
     });
   });
@@ -988,6 +1065,9 @@ function setThumbInto(imgEl, wrapEl, tile) {
 }
 function openDetail(tile) {
   state.detailTile = tile;
+  // 미러 타일은 상세에서도 수정·삭제를 안 보여준다
+  $('editTileBtn').style.display = tile.mirror ? 'none' : '';
+  $('deleteTileBtn').style.display = tile.mirror ? 'none' : '';
   $('detailName').textContent = tile.name || '';
   $('detailGrp').textContent = tile.grp || '—';
   $('detailSeries').textContent = deriveSeries(tile) || tile.series || '—';
@@ -1021,6 +1101,7 @@ function fallbackCopy(text) {
 
 /* ---------- 편집 ---------- */
 function openEdit(tile) {
+  if (tile && tile.mirror) { toast('트렁크에서 가져온 타일은 트렁크에서 수정해요'); return; }
   state.editing = tile ? { tabId: tile.tabId, id: tile.id } : { tabId: state.activeTabId, id: null };
   state.pendingThumb = null;
   $('editTitle').textContent = tile ? '타일 수정' : '타일 추가';
@@ -1075,6 +1156,7 @@ function saveEdit(e) {
 function deleteTile(tile) {
   tile = tile || state.detailTile;
   if (!tile) return;
+  if (tile.mirror) { toast('트렁크에서 가져온 타일은 여기서 삭제할 수 없어요'); return; }
   if (!confirm('“' + tile.name + '” 타일을 삭제할까요?\n이미지는 Cloudinary에 남아 있습니다. 지우려면 Cloudinary 대시보드에서 직접 정리해야 해요.')) return;
   var tiles = state.tiles[tile.tabId] || [];
   var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
@@ -1425,6 +1507,7 @@ function updateTabbarTop() {
 /* ---------- 초기화 ---------- */
 function init() {
   addTabBtnEl = $('addTabBtn');
+  initGuide(); // 구도·앵글 안내 패널 (접이식, 탭 데이터와 무관하게 바로 초기화)
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
   applyTheme(theme === 'light' ? 'light' : 'dark');
   try { applyTileSize(localStorage.getItem(TILESIZE_KEY) || 'small'); } catch (e) { applyTileSize('small'); }
@@ -1605,6 +1688,363 @@ function init() {
     renderAll();
     preloadAll();
   });
+}
+
+/* ---------- 구도·앵글 안내 패널 (숏컷) — 2026-12-07 Don 결정: 사이트 맨 위 접이식 패널.
+   guide-framing-draft.html 원본 그대로 (SHOTS 7개, 터치 복사, 편집 모드, localStorage 프리셋).
+   사이트의 esc()/copyText()/toast()를 재사용하고, ID·클래스는 guide- 접두사로 충돌 방지. */
+var GUIDE_FRAME_TOP = 32, GUIDE_CX = 400;
+var GUIDE_LS_KEY = 'vault-framing-preset';
+var GUIDE_OPEN_KEY = 'vault-guide-open';
+var GUIDE_Y_MIN = 60, GUIDE_Y_MAX = 680, GUIDE_Y_GAP = 20;
+var GUIDE_DEFAULT_SHOTS = [
+  { ko:"전신",             tag:"full body",        cut:"발끝",   desc:"머리부터 발끝까지 전체가 보이는 샷",   yBottom:658, xHalf:95, color:"#d9a514", width:3   },
+  { ko:"미디엄 풀샷",      tag:"medium full shot", cut:"정강이", desc:"정강이 위부터 보이는 샷",             yBottom:560, xHalf:92, color:"#deb51f", width:2.5 },
+  { ko:"카우보이샷",       tag:"cowboy shot",      cut:"무릎",   desc:"무릎 위부터 보이는 샷",               yBottom:490, xHalf:88, color:"#e3b62c", width:2.5 },
+  { ko:"어퍼바디",         tag:"upper body",       cut:"허리",   desc:"허리 위부터 보이는 샷",               yBottom:300, xHalf:80, color:"#eccb4a", width:2.5 },
+  { ko:"미디엄샷",         tag:"medium shot",      cut:"명치",   desc:"명치 위부터 보이는 샷",               yBottom:240, xHalf:75, color:"#eed250", width:2   },
+  { ko:"클로즈업",         tag:"close-up",         cut:"어깨",   desc:"얼굴과 어깨가 보이는 샷",             yBottom:180, xHalf:70, color:"#f2d96e", width:2   },
+  { ko:"익스트림 클로즈업", tag:"extreme close-up", cut:"턱",     desc:"얼굴 일부(눈·입 등)를 크게 보이는 샷", yBottom:112, xHalf:40, color:"#f7e58e", width:2   },
+];
+var GUIDE_PALETTE = ["#d9a514","#deb51f","#e3b62c","#eccb4a","#eed250","#f2d96e","#f7e58e","#c9971a","#e8c33a","#f0d060"];
+
+function guideClone(o){ return JSON.parse(JSON.stringify(o)); }
+
+function guideLoadPreset(){
+  try{
+    var raw = localStorage.getItem(GUIDE_LS_KEY);
+    if(!raw) return guideClone(GUIDE_DEFAULT_SHOTS);
+    var arr = JSON.parse(raw);
+    if(!Array.isArray(arr) || arr.length === 0 || arr.length > 30) return guideClone(GUIDE_DEFAULT_SHOTS);
+    var ok = arr.every(function(s){
+      return s && typeof s.ko === "string" && typeof s.tag === "string" && s.tag.length > 0
+        && typeof s.cut === "string" && typeof s.desc === "string"
+        && isFinite(+s.yBottom) && isFinite(+s.xHalf) && typeof s.color === "string";
+    });
+    if(!ok) return guideClone(GUIDE_DEFAULT_SHOTS);
+    var out = arr.map(function(s){
+      return { ko:String(s.ko), tag:String(s.tag), cut:String(s.cut), desc:String(s.desc),
+        yBottom: Math.max(GUIDE_Y_MIN, Math.min(GUIDE_Y_MAX, +s.yBottom)),
+        xHalf: Math.max(20, Math.min(120, +s.xHalf)),
+        color: s.color, width: (isFinite(+s.width) ? +s.width : 2.5) };
+    });
+    out.sort(function(a,b){ return b.yBottom - a.yBottom; });
+    return out;
+  }catch(e){ return guideClone(GUIDE_DEFAULT_SHOTS); }
+}
+
+var guideShots = guideLoadPreset();
+var guideEditMode = false;
+var guideDirty = false;
+
+var guideSvgNS = "http://www.w3.org/2000/svg";
+function guideEl(tag, attrs){
+  var e = document.createElementNS(guideSvgNS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function guideText(x, y, attrs){
+  return guideEl("text", Object.assign({x:x, y:y}, attrs || {}));
+}
+function guideClearChildren(node){ while(node.firstChild) node.removeChild(node.firstChild); }
+function guideFlashClass(elm, cls, ms){
+  elm.classList.add(cls);
+  setTimeout(function(){ elm.classList.remove(cls); }, ms || 600);
+}
+
+function guideYBounds(i){
+  var lo = (i + 1 < guideShots.length) ? guideShots[i+1].yBottom + GUIDE_Y_GAP : GUIDE_Y_MIN;
+  var hi = (i - 1 >= 0) ? guideShots[i-1].yBottom - GUIDE_Y_GAP : GUIDE_Y_MAX;
+  if(lo > hi) lo = hi;
+  return { min: lo, max: hi };
+}
+
+var guideGF = null, guideGR = null, guideGC = null, guideTB = null, guideTH = null;
+
+function guideSelectShot(i){
+  var row = guideTB.querySelector('tr[data-idx="' + i + '"]');
+  if(!row) return;
+  row.scrollIntoView({behavior:"smooth", block:"center"});
+  guideFlashClass(row, "guide-row-flash", 900);
+  var inp = row.querySelector('input[data-field="ko"]');
+  if(inp) inp.focus({preventScroll:true});
+}
+
+function guideRenderFrames(){
+  guideClearChildren(guideGF);
+  guideShots.forEach(function(s, i){
+    var r = guideEl("rect", {
+      x: GUIDE_CX - s.xHalf, y: GUIDE_FRAME_TOP,
+      width: s.xHalf * 2, height: s.yBottom - GUIDE_FRAME_TOP,
+      fill: s.color, "fill-opacity": 0, stroke: s.color, "stroke-width": s.width, rx: 3
+    });
+    guideGF.appendChild(r);
+    var x0 = GUIDE_CX - s.xHalf, x1 = GUIDE_CX + s.xHalf, yB = s.yBottom;
+    function bindHit(elm){
+      elm.setAttribute("class", "guide-copyable");
+      elm.addEventListener("click", function(){
+        if(guideEditMode){ guideSelectShot(i); return; }
+        copyText(guideShots[i].tag, "복사됨: " + guideShots[i].tag);
+        guideFlashClass(r, "guide-frame-flash", 600);
+      });
+      guideGF.appendChild(elm);
+    }
+    bindHit(guideEl("path", {
+      d: "M " + x0 + " " + GUIDE_FRAME_TOP + " L " + x0 + " " + yB +
+         " M " + x1 + " " + GUIDE_FRAME_TOP + " L " + x1 + " " + yB,
+      fill: "none", stroke: "#000", "stroke-opacity": 0, "stroke-width": 4,
+      "pointer-events": "stroke"
+    }));
+    bindHit(guideEl("line", {
+      x1: x0, y1: yB, x2: x1, y2: yB,
+      stroke: "#000", "stroke-opacity": 0, "stroke-width": 32,
+      "pointer-events": "stroke"
+    }));
+  });
+}
+
+function guideRenderRuler(){
+  guideClearChildren(guideGR);
+  guideGR.appendChild(guideEl("line", {x1:270, y1:GUIDE_FRAME_TOP, x2:270, y2:GUIDE_Y_MAX, stroke:"#4a4f57", "stroke-width":1.5}));
+  guideShots.forEach(function(s){
+    guideGR.appendChild(guideEl("line", {x1:262, y1:s.yBottom, x2:279, y2:s.yBottom, stroke:s.color, "stroke-width":2.5}));
+    var t = guideText(254, s.yBottom + 5, {"text-anchor":"end", "font-size":15, "class":"guide-ruler-label"});
+    t.textContent = s.cut;
+    guideGR.appendChild(t);
+  });
+}
+
+function guideRenderCallouts(){
+  guideClearChildren(guideGC);
+  guideShots.forEach(function(s, i){
+    var x0 = GUIDE_CX + s.xHalf, y = s.yBottom;
+    var g = guideEl("g", {"class": "guide-copyable"});
+    g.appendChild(guideEl("rect", {
+      x: 545, y: y - 18, width: 445, height: 30,
+      fill: s.color, "fill-opacity": 0, "class": "guide-callout-bg",
+      "pointer-events": "all"
+    }));
+    g.appendChild(guideEl("line", {x1:x0, y1:y, x2:545, y2:y, stroke:"#4a4f57", "stroke-width":1, "stroke-dasharray":"3 3"}));
+    g.appendChild(guideEl("circle", {cx:x0, cy:y, r:3.5, fill:s.color}));
+    var t = guideText(555, y + 6, {"font-size":19, "font-weight":700, "class":"guide-callout-name"});
+    var a = document.createElementNS(guideSvgNS, "tspan");
+    a.textContent = s.ko;
+    var b = document.createElementNS(guideSvgNS, "tspan");
+    b.setAttribute("fill", s.color);
+    b.setAttribute("font-size", 15);
+    b.setAttribute("font-family", "Consolas, Menlo, monospace");
+    b.setAttribute("font-weight", 400);
+    b.textContent = "  (" + s.tag + ")";
+    t.appendChild(a);
+    t.appendChild(b);
+    g.appendChild(t);
+    g.addEventListener("click", function(){
+      if(guideEditMode){ guideSelectShot(i); return; }
+      copyText(guideShots[i].tag, "복사됨: " + guideShots[i].tag);
+      guideFlashClass(g, "guide-callout-flash", 600);
+    });
+    guideGC.appendChild(g);
+  });
+}
+
+function guideRenderTable(){
+  guideClearChildren(guideTH);
+  guideClearChildren(guideTB);
+  if(!guideEditMode){
+    guideTH.innerHTML = '<tr><th style="width:44px">색</th><th>샷</th><th>Danbooru 태그</th><th>자르는 위치</th><th>설명</th></tr>';
+    guideShots.forEach(function(s, i){
+      var tr = document.createElement("tr");
+      tr.setAttribute("class", "guide-copyable");
+      tr.setAttribute("data-idx", i);
+      tr.innerHTML =
+        '<td><span class="guide-sw" style="background:' + esc(s.color) + '"></span></td>' +
+        '<td class="guide-ko">' + esc(s.ko) + '</td>' +
+        '<td><span class="guide-tag">' + esc(s.tag) + '</span></td>' +
+        '<td class="guide-cut">' + esc(s.cut) + '</td>' +
+        '<td>' + esc(s.desc) + '</td>';
+      tr.addEventListener("click", function(){
+        copyText(guideShots[i].tag, "복사됨: " + guideShots[i].tag);
+        guideFlashClass(tr, "guide-row-flash", 600);
+      });
+      guideTB.appendChild(tr);
+    });
+    return;
+  }
+  guideTH.innerHTML = '<tr><th style="width:44px">색</th><th>샷</th><th>Danbooru 태그</th><th>자르는 위치</th><th>설명</th><th>자르는 높이</th><th>순서</th><th>삭제</th></tr>';
+  guideShots.forEach(function(s, i){
+    var b = guideYBounds(i);
+    var tr = document.createElement("tr");
+    tr.setAttribute("data-idx", i);
+    tr.innerHTML =
+      '<td><span class="guide-sw" style="background:' + esc(s.color) + '"></span></td>' +
+      '<td><input class="guide-cell-input" data-field="ko" value="' + esc(s.ko) + '"></td>' +
+      '<td><input class="guide-cell-input guide-tag-input" data-field="tag" value="' + esc(s.tag) + '"></td>' +
+      '<td><input class="guide-cell-input" data-field="cut" value="' + esc(s.cut) + '"></td>' +
+      '<td><input class="guide-cell-input" data-field="desc" value="' + esc(s.desc) + '"></td>' +
+      '<td><div class="guide-yctl">' +
+        '<input type="number" class="guide-num-input" data-field="yBottom" value="' + s.yBottom + '" min="' + b.min + '" max="' + b.max + '">' +
+        '<input type="range" data-field="ySlider" min="' + b.min + '" max="' + b.max + '" step="1" value="' + s.yBottom + '">' +
+      '</div></td>' +
+      '<td style="white-space:nowrap">' +
+        '<button class="guide-mini-btn" data-act="up" title="위로 (한 단계 크게)"' + (i === 0 ? ' disabled' : '') + '>↑</button> ' +
+        '<button class="guide-mini-btn" data-act="down" title="아래로 (한 단계 작게)"' + (i === guideShots.length - 1 ? ' disabled' : '') + '>↓</button>' +
+      '</td>' +
+      '<td><button class="guide-mini-btn danger" data-act="del" title="삭제">✕</button></td>';
+    tr.querySelectorAll('input[data-field="ko"], input[data-field="tag"], input[data-field="cut"], input[data-field="desc"]').forEach(function(inp){
+      inp.addEventListener("input", function(){
+        guideShots[i][inp.getAttribute("data-field")] = inp.value;
+        guideMarkDirty();
+        guideRenderDiagram();
+      });
+    });
+    var num = tr.querySelector('input[data-field="yBottom"]');
+    var slider = tr.querySelector('input[data-field="ySlider"]');
+    num.addEventListener("change", function(){
+      guideSetYBottom(i, parseFloat(num.value));
+      num.value = guideShots[i].yBottom;
+    });
+    slider.addEventListener("input", function(){
+      guideSetYBottom(i, parseFloat(slider.value));
+    });
+    tr.querySelector('[data-act="up"]').addEventListener("click", function(){ guideMoveShot(i, -1); });
+    tr.querySelector('[data-act="down"]').addEventListener("click", function(){ guideMoveShot(i, 1); });
+    tr.querySelector('[data-act="del"]').addEventListener("click", function(){ guideDeleteShot(i); });
+    guideTB.appendChild(tr);
+  });
+}
+
+function guideRenderDiagram(){ guideRenderFrames(); guideRenderRuler(); guideRenderCallouts(); }
+function guideRenderAll(){ guideRenderDiagram(); guideRenderTable(); guideUpdateToolbar(); }
+
+function guideSetYBottom(i, v){
+  var b = guideYBounds(i);
+  if(!isFinite(v)) v = guideShots[i].yBottom;
+  v = Math.max(b.min, Math.min(b.max, Math.round(v)));
+  guideShots[i].yBottom = v;
+  guideMarkDirty();
+  guideRenderDiagram();
+  guideSyncYControls();
+}
+function guideSyncYControls(){
+  var active = document.activeElement;
+  guideTB.querySelectorAll("tr[data-idx]").forEach(function(tr){
+    var j = parseInt(tr.getAttribute("data-idx"), 10);
+    var b = guideYBounds(j);
+    var num = tr.querySelector('input[data-field="yBottom"]');
+    var slider = tr.querySelector('input[data-field="ySlider"]');
+    if(!num || !slider) return;
+    slider.min = b.min; slider.max = b.max;
+    num.min = b.min; num.max = b.max;
+    slider.value = guideShots[j].yBottom;
+    if(num !== active) num.value = guideShots[j].yBottom;
+  });
+}
+
+function guideMarkDirty(){
+  if(!guideDirty){ guideDirty = true; guideUpdateToolbar(); }
+}
+function guideSavePreset(){
+  try{
+    localStorage.setItem(GUIDE_LS_KEY, JSON.stringify(guideShots));
+    guideDirty = false;
+    guideUpdateToolbar();
+    toast("저장됨");
+  }catch(e){ toast("저장 실패"); }
+}
+function guideResetPreset(){
+  if(!confirm("기본 7개 프레이밍으로 되돌릴까요? 저장된 내 프리셋이 지워집니다.")) return;
+  try{ localStorage.removeItem(GUIDE_LS_KEY); }catch(e){}
+  guideShots = guideClone(GUIDE_DEFAULT_SHOTS);
+  guideDirty = false;
+  guideRenderAll();
+  toast("기본 7개로 되돌렸습니다");
+}
+function guideNextColor(){
+  for(var k = 0; k < GUIDE_PALETTE.length; k++){
+    if(!guideShots.some(function(s){ return s.color === GUIDE_PALETTE[k]; })) return GUIDE_PALETTE[k];
+  }
+  return GUIDE_PALETTE[guideShots.length % GUIDE_PALETTE.length];
+}
+function guideAddShot(){
+  var last = guideShots[guideShots.length - 1];
+  var yB = last ? Math.max(GUIDE_Y_MIN, last.yBottom - 40) : 400;
+  guideShots.push({ ko:"새 프레이밍", tag:"new shot", cut:"—", desc:"새 프레이밍 설명", yBottom:yB, xHalf:60, color:guideNextColor(), width:2.5 });
+  guideMarkDirty();
+  guideRenderAll();
+  var i = guideShots.length - 1;
+  var row = guideTB.querySelector('tr[data-idx="' + i + '"]');
+  if(row){
+    row.scrollIntoView({behavior:"smooth", block:"center"});
+    guideFlashClass(row, "guide-row-flash", 900);
+    var inp = row.querySelector('input[data-field="ko"]');
+    if(inp){ inp.focus(); inp.select(); }
+  }
+}
+function guideDeleteShot(i){
+  if(guideShots.length <= 1){ toast("프레이밍은 최소 1개가 필요합니다"); return; }
+  if(!confirm("“" + guideShots[i].ko + "” 프레이밍을 삭제할까요?")) return;
+  guideShots.splice(i, 1);
+  guideMarkDirty();
+  guideRenderAll();
+}
+function guideMoveShot(i, dir){
+  var j = i + dir;
+  if(j < 0 || j >= guideShots.length) return;
+  var a = guideShots[i], b = guideShots[j];
+  ["yBottom","xHalf","width","cut","desc"].forEach(function(f){
+    var t = a[f]; a[f] = b[f]; b[f] = t;
+  });
+  guideShots[i] = b; guideShots[j] = a;
+  guideMarkDirty();
+  guideRenderAll();
+  var row = guideTB.querySelector('tr[data-idx="' + j + '"]');
+  if(row){ row.scrollIntoView({behavior:"smooth", block:"center"}); guideFlashClass(row, "guide-row-flash", 600); }
+}
+
+function guideUpdateToolbar(){
+  $('guideEditToggle').hidden = guideEditMode;
+  $('guideSaveBtn').hidden = !guideEditMode;
+  $('guideResetBtn').hidden = !guideEditMode;
+  $('guideDoneBtn').hidden = !guideEditMode;
+  $('guideDirtyMark').hidden = !(guideEditMode && guideDirty);
+  $('guideEditHint').hidden = !guideEditMode;
+  $('guideAddBtn').hidden = !guideEditMode;
+  $('guideLegendHint').textContent = guideEditMode
+    ? "표에서 이름·태그·위치·설명을 고치세요. 자르는 높이는 숫자나 슬라이더로 조절합니다."
+    : "샷 이름 · Danbooru 태그 · 자르는 위치 — 누르면 태그가 복사됩니다.";
+}
+function guideSetEditMode(m){
+  guideEditMode = m;
+  guideRenderAll();
+}
+
+/* 접기/펼치기 — 상태는 localStorage(vault-guide-open)에 저장, 접힌 상태가 기본 */
+function guideSetOpen(open){
+  $('guideBody').hidden = !open;
+  $('guideToggle').setAttribute('aria-expanded', String(open));
+  $('guideToggleArrow').textContent = open ? '▾' : '▸';
+  try{ localStorage.setItem(GUIDE_OPEN_KEY, open ? '1' : '0'); }catch(e){}
+}
+
+function initGuide(){
+  guideGF = $('guideFrames'); guideGR = $('guideRuler'); guideGC = $('guideCallouts');
+  guideTB = $('guideLegendBody'); guideTH = $('guideLegendHead');
+  if(!guideGF || !guideTB) return;
+  $('guideToggle').addEventListener('click', function(){
+    guideSetOpen($('guideBody').hidden);
+  });
+  $('guideEditToggle').addEventListener('click', function(){ guideSetEditMode(true); });
+  $('guideDoneBtn').addEventListener('click', function(){
+    if(guideDirty) guideSavePreset();
+    guideSetEditMode(false);
+  });
+  $('guideSaveBtn').addEventListener('click', guideSavePreset);
+  $('guideResetBtn').addEventListener('click', guideResetPreset);
+  $('guideAddBtn').addEventListener('click', guideAddShot);
+  var open = false;
+  try{ open = localStorage.getItem(GUIDE_OPEN_KEY) === '1'; }catch(e){}
+  guideSetOpen(open);
+  guideRenderAll();
 }
 
 document.addEventListener('DOMContentLoaded', init);

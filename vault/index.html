@@ -51,6 +51,60 @@ try {
 </header>
 
 <main>
+  <!-- 구도·앵글 안내 패널 (숏컷) — 2026-12-07 Don 결정: 사이트 맨 위 접이식 네비게이션 패널.
+       접힌 상태가 기본. 도면·표·터치 복사·편집 모드는 guide-framing-draft.html 원본 그대로.
+       프리셋은 이 브라우저 localStorage(vault-framing-preset)에 저장. -->
+  <section id="guidePanel" class="guide-panel" aria-label="구도·앵글 안내">
+    <button id="guideToggle" class="guide-toggle" type="button" aria-expanded="false" aria-controls="guideBody">
+      <span id="guideToggleArrow" class="guide-toggle-arrow" aria-hidden="true">▸</span>
+      <span class="guide-toggle-title">구도·앵글 안내</span>
+      <span class="guide-toggle-sub">프레이밍 숏컷 — 사람 전신 도면으로 자르는 위치 확인</span>
+    </button>
+    <div id="guideBody" class="guide-body" hidden>
+      <div class="guide-toolbar">
+        <button id="guideEditToggle" class="btn btn-ghost" type="button">편집</button>
+        <button id="guideSaveBtn" class="btn btn-brass" type="button" hidden>저장</button>
+        <button id="guideResetBtn" class="btn btn-ghost" type="button" hidden>원래대로</button>
+        <button id="guideDoneBtn" class="btn btn-ghost" type="button" hidden>편집 완료</button>
+        <span id="guideDirtyMark" class="guide-dirty" hidden>● 저장 안 됨</span>
+      </div>
+      <p id="guideEditHint" class="hint" hidden>편집 모드 — 표에서 이름·태그·위치·설명을 고치고, 자르는 높이를 조절하세요. 도면을 누르면 해당 행으로 이동합니다. 저장은 이 브라우저에 내 프리셋으로 남습니다.</p>
+      <div class="guide-card">
+        <svg id="guideDiagram" viewBox="0 0 1000 700" role="img" aria-label="샷 프레이밍 안내 도면">
+          <g id="guideFigure" fill="#9aa0a8">
+            <ellipse cx="400" cy="74" rx="26" ry="32"/>
+            <rect x="392" y="100" width="16" height="16" rx="3"/>
+            <path d="M392 112 L408 112 L452 130 C446 180 436 240 432 292 L442 340 L358 340 L368 292 C364 240 354 180 348 130 Z"/>
+            <line x1="344" y1="140" x2="330" y2="326" stroke="#9aa0a8" stroke-width="15" stroke-linecap="round"/>
+            <line x1="456" y1="140" x2="470" y2="326" stroke="#9aa0a8" stroke-width="15" stroke-linecap="round"/>
+            <circle cx="329" cy="330" r="8"/>
+            <circle cx="471" cy="330" r="8"/>
+            <line x1="380" y1="342" x2="374" y2="618" stroke="#9aa0a8" stroke-width="17" stroke-linecap="round"/>
+            <line x1="420" y1="342" x2="426" y2="618" stroke="#9aa0a8" stroke-width="17" stroke-linecap="round"/>
+            <ellipse cx="370" cy="630" rx="13" ry="7"/>
+            <ellipse cx="430" cy="630" rx="13" ry="7"/>
+          </g>
+          <g id="guideFrames"></g>
+          <g id="guideRuler"></g>
+          <g id="guideCallouts"></g>
+        </svg>
+        <p class="hint" style="margin:12px 0 0">프레임은 모두 머리 위에서 시작해 아래로 자릅니다. 아래쪽 모서리가 자르는 위치입니다.</p>
+      </div>
+      <div class="guide-card">
+        <h2 class="guide-card-title">안내표</h2>
+        <p class="hint" id="guideLegendHint">샷 이름 · Danbooru 태그 · 자르는 위치 — 누르면 태그가 복사됩니다.</p>
+        <div class="guide-table-scroll">
+          <table class="guide-table">
+            <thead id="guideLegendHead"></thead>
+            <tbody id="guideLegendBody"></tbody>
+          </table>
+        </div>
+        <button id="guideAddBtn" class="btn guide-add-row" type="button" hidden>+ 프레이밍 추가</button>
+      </div>
+      <p class="hint">내 프리셋은 이 브라우저의 localStorage(<code>vault-framing-preset</code>)에 저장됩니다.</p>
+    </div>
+  </section>
+
   <nav class="tabbar" aria-label="탭">
     <div id="tabStrip" class="tab-strip" role="tablist"></div>
     <div class="tabbar-side">

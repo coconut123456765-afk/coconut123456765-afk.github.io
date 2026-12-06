@@ -426,3 +426,68 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
   .modal { padding: 12px 8px; }
   .modal-card { padding: 16px 14px; }
 }
+
+/* 구도·앵글 안내 패널 (숏컷) — 2026-12-07 Don 결정: 사이트 맨 위 접이식 네비게이션 패널.
+   접힌 상태가 기본(얇은 바만 보임). guide-framing-draft.html 원본을 볼트 변수로 옮김.
+   SVG 글자색은 테마 변수로 (라이트 테마에서 흰 글자가 안 보이던 문제 방지). */
+.guide-panel {
+  margin: 12px 0 0;
+  border: 2px solid var(--border); border-radius: 3px;
+  background: linear-gradient(160deg, var(--plate1), var(--plate2) 55%, var(--plate3));
+  overflow: hidden;
+}
+.guide-panel [hidden] { display: none !important; }
+.guide-toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 12px; border: 0; border-left: 4px solid var(--brass);
+  background: transparent; color: var(--text); cursor: pointer;
+  font: inherit; text-align: left; touch-action: manipulation;
+}
+.guide-toggle:hover { background: var(--plate1); }
+.guide-toggle-arrow { color: var(--brass); font-size: 16px; flex: 0 0 auto; }
+.guide-toggle-title { font-family: var(--font-display); font-size: 18px; font-weight: 400; white-space: nowrap; }
+.guide-toggle-sub { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guide-body { padding: 0 14px 14px; }
+.guide-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.guide-dirty { color: var(--brass); font-size: 13px; font-weight: 700; }
+.guide-card {
+  background: var(--plate-solid); border: 1px solid var(--border); border-radius: 3px;
+  padding: 14px; margin-bottom: 12px;
+}
+.guide-card svg { display: block; width: 100%; height: auto; }
+.guide-card-title { font-family: var(--font-display); font-size: 17px; font-weight: 400; margin: 0 0 4px; }
+.guide-table-scroll { overflow-x: auto; }
+.guide-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.guide-table th, .guide-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.guide-table th { color: var(--muted); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.guide-table tr:last-child td { border-bottom: 0; }
+.guide-sw { display: inline-block; width: 16px; height: 16px; border-radius: 4px; vertical-align: -3px; }
+.guide-tag { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 14px; color: var(--brass); }
+.guide-ko { font-weight: 700; }
+.guide-cut { color: var(--muted); }
+.guide-copyable { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; }
+#guideFrames rect.guide-frame-flash { fill-opacity: .14; stroke-width: 5px; }
+#guideCallouts g.guide-callout-flash .guide-callout-bg { fill-opacity: .18; }
+#guideLegendBody tr.guide-row-flash td { background: rgba(217,165,20,.16); }
+.guide-ruler-label { fill: var(--muted); }
+.guide-callout-name { fill: var(--text); }
+.guide-mini-btn {
+  background: transparent; color: var(--brass); border: 1px solid var(--border);
+  border-radius: 3px; padding: 4px 8px; font-size: 13px; cursor: pointer;
+  font-family: inherit; line-height: 1.2; white-space: nowrap;
+}
+.guide-mini-btn:hover { border-color: var(--brass); }
+.guide-mini-btn:disabled { opacity: .35; cursor: default; }
+.guide-mini-btn.danger { color: var(--danger); }
+.guide-tag-input { font-family: ui-monospace, Consolas, Menlo, monospace; }
+.guide-cell-input { padding: 6px 8px; font-size: 14px; }
+.guide-yctl { display: flex; gap: 6px; align-items: center; min-width: 180px; }
+.guide-num-input { width: 64px; flex: none; }
+.guide-yctl input[type=range] { flex: 1; min-width: 80px; accent-color: var(--brass); }
+.guide-add-row { margin-top: 12px; }
+@media (max-width: 640px) {
+  .guide-toggle-sub { display: none; }
+  .guide-card { padding: 10px; }
+  .guide-table { font-size: 14px; }
+  .guide-yctl { min-width: 150px; }
+}
