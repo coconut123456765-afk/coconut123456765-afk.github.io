@@ -594,7 +594,7 @@ function tileThumbError(img) {
    썸네일 없음 — 46px 큰 글자 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음)
    최애 탭(19)만 예외: 프로토타입과 동일하게 그룹 칩 + 그룹 첫 글자(최/장/단)를 쓴다.
    다른 탭은 이름 초성 규칙을 유지한다 (프로토타입 증거가 최애 타일에만 있음). */
-function tileHtml(tile, isGlobal) {
+function tileHtml(tile) {
   var key = tile.thumb || '';
   var body = '';
   if (key) {
@@ -614,12 +614,11 @@ function tileHtml(tile, isGlobal) {
       (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
       '</span></span>';
   }
+  // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
   var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
-    (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '');
-  if (!isGlobal) {
-    foot += '<button type="button" class="tile-act" data-act="edit">수정</button>' +
-      '<button type="button" class="tile-act danger" data-act="del">삭제</button>';
-  }
+    (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
+    '<button type="button" class="tile-act" data-act="edit">수정</button>' +
+    '<button type="button" class="tile-act danger" data-act="del">삭제</button>';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-body">' + body + '</button>' +
@@ -906,12 +905,18 @@ function renderGlobal() {
     (loadedCount < state.tabs.length ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : '');
   var show = state.globalResults.slice(0, state.globalShown);
   $('globalGrid').innerHTML = show.map(function (r) {
-    return tileHtml(r.tile, true);
+    return tileHtml(r.tile);
   }).join('');
   wireTiles($('globalGrid'), function (tabId, id) { return findTile(tabId, id); });
   var remain = state.globalResults.length - state.globalShown;
   $('globalMoreBtn').style.display = remain > 0 ? '' : 'none';
   $('globalMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
+}
+/* 전체 검색 화면이 떠 있으면 검색 캐시를 비우고 다시 검색해 반영한다
+   (검색 결과에서 수정·삭제했을 때 결과가 바로 바뀌게) */
+function refreshGlobalIfVisible() {
+  globalCache.clear();
+  if (!$('globalResults').classList.contains('hidden')) runGlobalSearch();
 }
 
 /* ---------- 상세 모달 ---------- */
@@ -981,12 +986,6 @@ function openEdit(tile) {
   $('fGrp').value = tile ? tile.grp || '' : '';
   $('fPrompt').value = tile ? tile.prompt || '' : '';
   $('fUc').value = tile ? tile.uc || '' : '';
-  $('fDesc').value = tile ? tile.description || '' : '';
-  $('fKeyword').value = tile ? tile.keyword || '' : '';
-  $('fSeries').value = tile ? tile.series || '' : '';
-  // 고급 칸에 값이 이미 있으면 펼쳐서 보여주고, 비어 있으면 접어둔다
-  var hasAdvanced = tile && ((tile.description || '').trim() || (tile.keyword || '').trim() || (tile.series || '').trim());
-  $('editAdvanced').open = !!hasAdvanced;
   $('fThumbFile').value = '';
   $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb + ' (Cloudinary, 새 파일을 고르면 교체됩니다)' : '';
   $('thumbPreview').classList.add('hidden');
@@ -1015,9 +1014,8 @@ function saveEdit(e) {
   tile.grp = $('fGrp').value.trim();
   tile.prompt = prompt;
   tile.uc = $('fUc').value.trim();
-  tile.description = $('fDesc').value.trim();
-  tile.keyword = $('fKeyword').value.trim();
-  tile.series = $('fSeries').value.trim();
+  // 설명·키워드·시리즈는 모달에서 빼되, 타일 데이터의 기존 값은 그대로 둔다
+  // (상세 표시·검색용으로 계속 쓰인다 — 여기서 덮어쓰지 않는다)
   if (state.pendingThumb) {
     if (!state.pendingThumb.uploaded) {
       toast('썸네일 Cloudinary 업로드가 아직 안 됐어요. “업로드 다시 시도”를 눌러요.');
@@ -1029,6 +1027,7 @@ function saveEdit(e) {
   saveOverlay();
   closeModal('editModal');
   renderChips(); renderGrid(); renderTabs();
+  refreshGlobalIfVisible();
   toast(state.editing.id != null ? '수정했어요 (저장 대기 중)' : '추가했어요 (저장 대기 중)');
 }
 function deleteTile(tile) {
@@ -1042,6 +1041,7 @@ function deleteTile(tile) {
   markTabChanged(tile.tabId);
   closeModal('detailModal');
   renderChips(); renderGrid(); renderTabs();
+  refreshGlobalIfVisible();
   toast('삭제했어요 (저장 대기 중)');
 }
 

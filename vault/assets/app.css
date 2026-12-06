@@ -141,11 +141,14 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
    헤더 아래에 고정된다 (스크롤해도 탭 줄이 헤더 뒤로 반쯤 잘려 지나가지 않음). */
 .tabbar { position: sticky; top: var(--tabbar-top, 90px); z-index: 40; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 12px 0 0; }
 .tab-strip {
-  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--brass) var(--plate3);
   flex: 1 1 auto; min-width: 0; padding-bottom: 10px;
   scroll-behavior: smooth;
 }
-.tab-strip::-webkit-scrollbar { display: none; }
+/* 가로 스크롤바 — 얇은 다크 트랙 + 황동 손잡이, 모서리 3px (탭 줄·칩 줄 공통) */
+.tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 6px; }
+.tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 3px; }
+.tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 3px; }
 .tab-strip.dragging { scroll-behavior: auto; }
 .tab {
   flex: 0 0 auto; padding: 12px 20px; border: 2px solid var(--border); border-radius: 3px 3px 0 0;
@@ -196,7 +199,7 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .toolbar { padding: 12px 0 0; }
 .toolbar-row { display: flex; gap: 8px; }
 .toolbar-row input { flex: 1; }
-.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: thin; }
+.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: thin; scrollbar-color: var(--brass) var(--plate3); }
 .chip-row:empty { display: none; }
 .chip {
   flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
@@ -352,10 +355,6 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .btn-col { flex-direction: column; }
 .btn-col .btn { width: 100%; }
 .hint { font-size: 13px; color: var(--muted); }
-/* 수정 모달 고급 접기 — 자주 쓰는 칸만 먼저 보이고 설명·키워드·시리즈는 접어둔다 */
-.adv { margin-top: 14px; border: 1px dashed var(--border); border-radius: 3px; padding: 0 12px 12px; }
-.adv > summary { cursor: pointer; padding: 10px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
-.adv[open] > summary { color: var(--brass); }
 .sep { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .detail-thumb-wrap { max-width: 360px; margin: 0 auto 10px; border-radius: 3px; background: linear-gradient(160deg, var(--plate1), var(--plate2) 55%, var(--plate3)); }
 .detail-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 3px; border: 1px solid var(--border); display: block; cursor: zoom-in; }
