@@ -7,6 +7,7 @@ var BRANCH = 'main';
 var OVERLAY_KEY = 'vault-overlay-v1';
 var PAT_KEY = 'vault-pat';
 var THEME_KEY = 'vault-theme';
+var TILESIZE_KEY = 'vault-tilesize';
 var CLOUD_NAME = 'x4eukv2d';
 var UPLOAD_PRESET = 'Unsigned';
 var PAGE = 96;
@@ -91,7 +92,7 @@ function esc(s) {
 }
 function toast(msg) {
   var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
-  clearTimeout(t._tm); t._tm = setTimeout(function () { t.classList.add('hidden'); }, 2200);
+  clearTimeout(t._tm); t._tm = setTimeout(function () { t.classList.add('hidden'); }, 1800);
 }
 
 /* ---------- 한글 유틸 ---------- */
@@ -382,6 +383,8 @@ function overlayChangedCount() {
   if (!state.overlay) return 0;
   var n = Object.keys(state.overlay.changedTabs || {}).length;
   if (state.overlay.tabOrder) n += 1;
+  if (state.overlay.deletedTabs) n += state.overlay.deletedTabs.length;
+  if (state.overlay.tabsMetaChanged) n += 1;
   return n;
 }
 function updateSaveBtn() {
@@ -392,6 +395,13 @@ function updateSaveBtn() {
 function applyOverlay() {
   var o = state.overlay;
   if (!o) return;
+  // 삭제한 탭은 목록에서 뺀다 (저장 전 다시 열어도 반영되게)
+  (o.deletedTabs || []).forEach(function (id) {
+    state.tabs = state.tabs.filter(function (t) { return t.id !== id; });
+    state.tabOrder = state.tabOrder.filter(function (x) { return x !== id; });
+    delete state.tiles[id];
+    state.loadedTabs[id] = true; // 다시 받아오지 않음
+  });
   // 탭 추가로 생긴 탭 복원
   (o.newTabs || []).forEach(function (nt) {
     if (!tabById(nt.id)) state.tabs.push({ id: nt.id, name: nt.name, tileCount: 0 });
@@ -452,7 +462,7 @@ function preloadAll() {
   }
   var queue = ids.filter(function (id) { return !state.loadedTabs[id]; });
   if (!queue.length) { tick(); return; }
-  var i = 0, batch = 4;
+  var i = 0, batch = 6;
   function next() {
     var slice = queue.slice(i, i + batch); i += batch;
     if (!slice.length) return;
@@ -494,13 +504,18 @@ function renderTabs() {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', String(tab.id === state.activeTabId));
     b.dataset.tabId = tab.id;
-    b.innerHTML = esc(tab.name) + ' <span class="tab-count">' + tileCountOf(tab) + '</span>';
+    var num = String(list.indexOf(tab) + 1).padStart(2, '0');
+    b.innerHTML = '<span class="tab-num">' + num + '</span>' + esc(tab.name) + ' <span class="tab-count">' + tileCountOf(tab) + '</span>';
     b.addEventListener('click', function () { if (!state._dragged) selectTab(tab.id, true); });
     strip.appendChild(b);
   });
   // '+ 탭 추가' 버튼은 레일 안, 마지막 탭 뒤에 둔다 (프로토타입 구조).
   // 그래야 탭 줄 밖 고정 버튼이 레일을 좁혀 7번째 탭을 가리는 일이 없다.
   if (addTabBtnEl) strip.appendChild(addTabBtnEl);
+  // 활성 탭이 더보기 소속이면 더보기 버튼도 황동으로 표시한다 (프로토타입과 동일).
+  var inMore = state.activeTabId != null && !state.reorderMode &&
+    list.slice(0, FIRST_TABS).every(function (t) { return t.id !== state.activeTabId; });
+  $('moreBtn').classList.toggle('more-active', inMore);
   renderMoreMenu();
   var active = strip.querySelector('[data-tab-id="' + state.activeTabId + '"]');
   if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -508,11 +523,14 @@ function renderTabs() {
 function renderMoreMenu() {
   var menu = $('moreMenu');
   menu.innerHTML = '';
-  orderedTabs().slice(FIRST_TABS).forEach(function (tab) {
+  var list = orderedTabs();
+  list.slice(FIRST_TABS).forEach(function (tab) {
     var b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
-    b.innerHTML = '<span>' + esc(tab.name) + '</span><span class="tab-count">' + tileCountOf(tab) + '</span>';
+    if (tab.id === state.activeTabId) b.className = 'active';
+    var num = String(list.indexOf(tab) + 1).padStart(2, '0');
+    b.innerHTML = '<span class="more-num">' + num + '</span><span class="more-name">' + esc(tab.name) + '</span><span class="tab-count">' + tileCountOf(tab) + '</span>';
     b.addEventListener('click', function () {
       menu.classList.add('hidden');
       $('moreBtn').setAttribute('aria-expanded', 'false');
@@ -569,33 +587,88 @@ function tileThumbError(img) {
     '<span class="tile-title">' + esc(name) + '</span></span>';
 }
 /* 타일 한 장 (프로토타입과 동일):
+   본문 클릭 = 프롬프트 복사(플래시 + '복사됨' 배지), 하단 행 = 보기/네거/수정/삭제.
+   전체 검색 결과는 보기/네거만.
    썸네일 있음 — 이미지 가득 + 하단 3/4 검은 그라데이션 + 흰색 이름
    썸네일 없음 — 46px 큰 글자 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음)
    최애 탭(19)만 예외: 프로토타입과 동일하게 그룹 칩 + 그룹 첫 글자(최/장/단)를 쓴다.
    다른 탭은 이름 초성 규칙을 유지한다 (프로토타입 증거가 최애 타일에만 있음). */
-function tileHtml(tile, extra) {
+function tileHtml(tile, isGlobal) {
   var key = tile.thumb || '';
-  var open = '<button type="button" class="tile" data-tile-id="' + tile.id + '"' + (extra || '') + '>';
+  var body = '';
   if (key) {
-    return open +
-      '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
-      '<span class="tile-name">' + esc(tile.name) + '</span></button>';
-  }
-  if (tile.tabId === 19) {
-    return open +
-      '<span class="tile-media"><span class="tile-noimg">' +
+    body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
+      '<span class="tile-name">' + esc(tile.name) + '</span>';
+  } else if (tile.tabId === 19) {
+    body = '<span class="tile-media"><span class="tile-noimg">' +
       (tile.grp ? '<span class="tile-grp">' + esc(tile.grp) + '</span>' : '') +
       '<span class="tile-cho">' + esc((tile.grp || '').charAt(0) || firstChoseong(tile.name)) + '</span>' +
       '<span class="tile-title">' + esc(tile.name) + '</span>' +
       (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
-      '</span></span></button>';
+      '</span></span>';
+  } else {
+    body = '<span class="tile-media"><span class="tile-noimg">' +
+      '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
+      '<span class="tile-title">' + esc(tile.name) + '</span>' +
+      (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
+      '</span></span>';
   }
-  return open +
-    '<span class="tile-media"><span class="tile-noimg">' +
-    '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
-    '<span class="tile-title">' + esc(tile.name) + '</span>' +
-    (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
-    '</span></span></button>';
+  var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
+    (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '');
+  if (!isGlobal) {
+    foot += '<button type="button" class="tile-act" data-act="edit">수정</button>' +
+      '<button type="button" class="tile-act danger" data-act="del">삭제</button>';
+  }
+  return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
+    '<div class="tile-lid"></div>' +
+    '<button type="button" class="tile-body">' + body + '</button>' +
+    '<div class="tile-foot">' + foot + '</div>' +
+    '<span class="copy-badge hidden">복사됨</span></div>';
+}
+/* 타일 찾기: 탭 id가 있으면 그 탭에서, 없으면 현재 탭에서 찾는다. */
+function findTile(tabId, id) {
+  var arr = (tabId != null && state.tiles[tabId]) ? state.tiles[tabId] : currentTiles();
+  for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+  if (tabId != null) {
+    var cur = currentTiles();
+    for (var j = 0; j < cur.length; j++) if (cur[j].id === id) return cur[j];
+  }
+  return null;
+}
+/* 복사 플래시: 황동 테두리 + '복사됨' 배지를 0.7초 보여준다 (프로토타입 copy-flash). */
+function flashCopy(wrap) {
+  wrap.classList.add('copy-flash');
+  var badge = wrap.querySelector('.copy-badge');
+  if (badge) badge.classList.remove('hidden');
+  clearTimeout(wrap._flashTm);
+  wrap._flashTm = setTimeout(function () {
+    wrap.classList.remove('copy-flash');
+    if (badge) badge.classList.add('hidden');
+  }, 700);
+}
+/* 타일 한 장의 클릭 동작을 묶는다: 본문=복사, 하단 버튼=보기/네거/수정/삭제. */
+function wireTiles(gridEl, tilesOf) {
+  gridEl.querySelectorAll('.tile').forEach(function (wrap) {
+    var tabId = Number(wrap.dataset.tabId) || null;
+    var id = Number(wrap.dataset.tileId);
+    var tile = tilesOf(tabId, id);
+    if (!tile) return;
+    var body = wrap.querySelector('.tile-body');
+    if (body) body.addEventListener('click', function () {
+      copyText(tile.prompt || '', '프롬프트를 복사했어요');
+      flashCopy(wrap);
+    });
+    wrap.querySelectorAll('.tile-act').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var act = b.dataset.act;
+        if (act === 'view') openDetail(tile);
+        else if (act === 'neg') copyText(tile.uc || '', '네거티브를 복사했어요');
+        else if (act === 'edit') openEdit(tile);
+        else if (act === 'del') deleteTile(tile);
+      });
+    });
+  });
 }
 
 function renderGrid() {
@@ -603,16 +676,18 @@ function renderGrid() {
   var grid = $('tileGrid');
   var show = list.slice(0, state.shown);
   grid.innerHTML = show.map(function (t) { return tileHtml(t); }).join('');
-  grid.querySelectorAll('.tile').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var id = Number(el.dataset.tileId);
-      var tile = currentTiles().find(function (x) { return x.id === id; });
-      if (tile) openDetail(tile);
-    });
-  });
-  $('tabMoreBtn').style.display = list.length > state.shown ? '' : 'none';
-  $('emptyState').classList.toggle('hidden', list.length !== 0);
+  wireTiles(grid, function (tabId, id) { return findTile(tabId, id); });
+  var remain = list.length - state.shown;
+  $('tabMoreBtn').style.display = remain > 0 ? '' : 'none';
+  $('tabMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
   var tab = tabById(state.activeTabId);
+  var empty = $('emptyState');
+  if (list.length === 0) {
+    if (!tab) empty.textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
+    else if (state.query || state.grpFilter || state.seriesFilter) empty.textContent = '검색 결과 없음';
+    else empty.textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
+    empty.classList.remove('hidden');
+  } else empty.classList.add('hidden');
   $('statusLine').textContent = tab
     ? tab.name + ' · 총 ' + currentTiles().length + '개' +
       (state.query || state.grpFilter || state.seriesFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
@@ -665,7 +740,31 @@ function renderChips() {
   }
 }
 
-function renderAll() { renderTabs(); renderChips(); renderGrid(); }
+function renderAll() { renderTabs(); renderChips(); renderGrid(); updateHeaderCounts(); updateTabInfo(); }
+
+/* 헤더·푸터 개수 표시: '탭 {n}개 · 타일 {n}개' (프로토타입 헤더와 동일) */
+function updateHeaderCounts() {
+  var total = 0;
+  state.tabs.forEach(function (t) { total += tileCountOf(t); });
+  var text = state.tabs.length ? ('탭 ' + state.tabs.length + '개 · 타일 ' + total.toLocaleString('ko-KR') + '개') : '';
+  $('headerCounts').textContent = text;
+  $('globalSearch').placeholder = '전체 검색 — ' + state.tabs.length + '개 탭 전체에서 찾기';
+  var fc = $('footerCounts');
+  if (fc) fc.textContent = text;
+}
+
+/* 탭 정보 행: '01번 탭 — {이름} · 타일 {n}개' (프로토타입과 동일) */
+function updateTabInfo() {
+  var tab = tabById(state.activeTabId);
+  $('renameTabBtn').disabled = !tab;
+  $('deleteTabBtn').disabled = !tab;
+  if (!tab) {
+    $('tabInfoText').textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
+    return;
+  }
+  var idx = state.tabOrder.indexOf(tab.id);
+  $('tabInfoText').textContent = String(idx + 1).padStart(2, '0') + '번 탭 — ' + tab.name + ' · 타일 ' + tileCountOf(tab) + '개';
+}
 
 /* ---------- 탭 선택 ---------- */
 function selectTab(tabId, focusSearch) {
@@ -703,6 +802,57 @@ function addTab(name) {
   updateSaveBtn();
   selectTab(id, true);
   toast('탭을 추가했어요 (저장 대기 중)');
+}
+
+/* 탭 이름 변경 (프로토타입의 탭 정보 행과 동일). 이름은 tabs.json으로 저장된다. */
+function renameTab(tabId) {
+  var tab = tabById(tabId);
+  if (!tab) return;
+  var name = window.prompt('탭 이름 변경', tab.name);
+  if (name == null) return;
+  name = name.trim();
+  if (!name || name === tab.name) return;
+  tab.name = name;
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  state.overlay.tabsMetaChanged = true;
+  state.overlay.tabOrder = state.tabOrder.slice();
+  saveOverlay();
+  updateSaveBtn();
+  renderAll();
+  toast('탭 이름을 바꿨어요 (저장 대기 중)');
+}
+
+/* 탭 삭제 (프로토타입의 탭 정보 행과 동일).
+   오버레이에서만 만든 탭이면 저장소 파일이 없으니 삭제 항목 없이 버리고,
+   깃헙에 있는 탭이면 data/tiles-<id>.json 삭제 항목을 남긴다 (청크 탭은 두 청크 모두). */
+function deleteTab(tabId) {
+  var tab = tabById(tabId);
+  if (!tab) return;
+  var count = tileCountOf(tab);
+  if (!confirm('“' + tab.name + '” 탭을 삭제할까요? 타일 ' + count + '개가 함께 사라져요.\n깃헙에 저장해야 완전히 반영됩니다.')) return;
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  var ni = (state.overlay.newTabs || []).findIndex(function (nt) { return nt.id === tabId; });
+  if (ni !== -1) {
+    state.overlay.newTabs.splice(ni, 1);
+    delete state.overlay.changedTabs[String(tabId)];
+  } else {
+    state.overlay.deletedTabs = state.overlay.deletedTabs || [];
+    if (state.overlay.deletedTabs.indexOf(tabId) === -1) state.overlay.deletedTabs.push(tabId);
+    delete state.overlay.changedTabs[String(tabId)];
+  }
+  state.tabs = state.tabs.filter(function (t) { return t.id !== tabId; });
+  state.tabOrder = state.tabOrder.filter(function (id) { return id !== tabId; });
+  delete state.tiles[tabId];
+  delete state.loadedTabs[tabId];
+  state.overlay.tabOrder = state.tabOrder.slice();
+  state.overlay.tabsMetaChanged = true;
+  saveOverlay();
+  if (state.activeTabId === tabId) state.activeTabId = state.tabOrder[0] != null ? state.tabOrder[0] : null;
+  state.query = ''; state.grpFilter = ''; state.seriesFilter = ''; state.shown = PAGE;
+  $('tabSearch').value = '';
+  updateSaveBtn();
+  renderAll();
+  toast('탭을 삭제했어요 (저장 대기 중)');
 }
 
 /* ---------- 전체 검색 ---------- */
@@ -744,16 +894,12 @@ function renderGlobal() {
     (loadedCount < state.tabs.length ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : '');
   var show = state.globalResults.slice(0, state.globalShown);
   $('globalGrid').innerHTML = show.map(function (r) {
-    return tileHtml(r.tile, ' data-tab-id="' + r.tab.id + '"');
+    return tileHtml(r.tile, true);
   }).join('');
-  $('globalGrid').querySelectorAll('.tile').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var tabId = Number(el.dataset.tabId), id = Number(el.dataset.tileId);
-      var tile = (state.tiles[tabId] || []).find(function (x) { return x.id === id; });
-      if (tile) openDetail(tile);
-    });
-  });
-  $('globalMoreBtn').style.display = state.globalResults.length > state.globalShown ? '' : 'none';
+  wireTiles($('globalGrid'), function (tabId, id) { return findTile(tabId, id); });
+  var remain = state.globalResults.length - state.globalShown;
+  $('globalMoreBtn').style.display = remain > 0 ? '' : 'none';
+  $('globalMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
 }
 
 /* ---------- 상세 모달 ---------- */
@@ -870,13 +1016,14 @@ function saveEdit(e) {
   renderChips(); renderGrid(); renderTabs();
   toast(state.editing.id != null ? '수정했어요 (저장 대기 중)' : '추가했어요 (저장 대기 중)');
 }
-function deleteTile() {
-  var tile = state.detailTile;
+function deleteTile(tile) {
+  tile = tile || state.detailTile;
   if (!tile) return;
   if (!confirm('“' + tile.name + '” 타일을 삭제할까요?\n이미지는 Cloudinary에 남아 있습니다. 지우려면 Cloudinary 대시보드에서 직접 정리해야 해요.')) return;
   var tiles = state.tiles[tile.tabId] || [];
   var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
   if (idx !== -1) tiles.splice(idx, 1);
+  if (state.detailTile && state.detailTile.id === tile.id) state.detailTile = null;
   markTabChanged(tile.tabId);
   closeModal('detailModal');
   renderChips(); renderGrid(); renderTabs();
@@ -1013,9 +1160,21 @@ function changedFiles() {
       files.push({ path: 'vault/data/tiles-' + tabId + '.json', content: JSON.stringify(arr), label: 'tiles-' + tabId + '.json' });
     }
   });
+  // 삭제된 탭: JSON 파일 삭제 항목 (청크 탭은 두 청크 모두)
+  (o.deletedTabs || []).forEach(function (tabId) {
+    var chunks = TILE_CHUNKS[tabId];
+    if (chunks) {
+      files.push({ path: 'vault/data/tiles-18a.json', delete: true, label: 'tiles-18a.json (삭제)' });
+      files.push({ path: 'vault/data/tiles-18b.json', delete: true, label: 'tiles-18b.json (삭제)' });
+    } else {
+      files.push({ path: 'vault/data/tiles-' + tabId + '.json', delete: true, label: 'tiles-' + tabId + '.json (삭제)' });
+    }
+  });
   // tabs.json은 변경이 있을 때마다 dataVersion+1과 함께 커밋한다.
-  // (타일만 바꿔도 버전을 올려야 다른 기기의 낡은 오버레이가 버려진다.)
-  if (files.length) {
+  // (타일만 바꿔도 버전을 올려야 다른 기기의 낡은 오버레이가 버려진다.
+  //  순서 변경·이름 변경·탭 삭제만 한 경우에도 tabs.json은 나가야 한다.)
+  var hasMeta = !!(o.tabOrder || (o.newTabs && o.newTabs.length) || o.tabsMetaChanged || (o.deletedTabs && o.deletedTabs.length));
+  if (files.length || hasMeta) {
     var order = o.tabOrder || state.tabOrder;
     var tabs = order.map(function (id) { return tabById(id); }).filter(Boolean)
       .map(function (t) { return { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount }; });
@@ -1053,18 +1212,43 @@ function githubPutFile(pat, file) {
     }
   });
 }
+function githubDeleteFile(pat, file) {
+  var url = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + file.path;
+  var headers = { 'Authorization': 'Bearer ' + pat, 'Accept': 'application/vnd.github+json' };
+  return fetch(url + '?ref=' + BRANCH, { headers: headers }).then(function (r) {
+    if (r.status === 404) return null; // 이미 없음
+    if (!r.ok) throw new Error('SHA 조회 실패: HTTP ' + r.status);
+    return r.json();
+  }).then(function (meta) {
+    if (!meta) return null;
+    return fetch(url, {
+      method: 'DELETE',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+      body: JSON.stringify({ message: 'Vault: ' + file.label + ' 삭제', sha: meta.sha, branch: BRANCH })
+    }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error('HTTP ' + r.status + ': ' + (j.message || '')); });
+      return r.json();
+    });
+  });
+}
 function doSave() {
   var files = changedFiles();
   if (!files.length) { toast('저장할 변경이 없어요'); return; }
   var pat = localStorage.getItem(PAT_KEY) || '';
   var body = $('saveBody');
+  var dels = files.filter(function (f) { return f.delete; });
+  var ups = files.filter(function (f) { return !f.delete; });
   if (!pat) {
-    files.forEach(function (f) {
-      if (f.blob) downloadFile(f.label.split('/').pop(), f.blob);
-      else downloadFile(f.label, f.content, 'application/json');
+    ups.forEach(function (f) {
+      downloadFile(f.label, f.content, 'application/json');
     });
+    if (dels.length) {
+      downloadFile('vault-삭제할-파일.txt',
+        '다음 파일을 깃헙 저장소에서 삭제해 주세요:\n' + dels.map(function (f) { return f.path; }).join('\n') + '\n',
+        'text/plain');
+    }
     body.innerHTML = '<p>바뀐 파일 ' + files.length + '개를 다운로드로 내보냈어요.</p>' +
-      '<ul class="save-list">' + files.map(function (f) { return '<li>' + esc(f.path) + '</li>'; }).join('') + '</ul>' +
+      '<ul class="save-list">' + files.map(function (f) { return '<li>' + esc(f.path) + (f.delete ? ' (삭제)' : '') + '</li>'; }).join('') + '</ul>' +
       '<p>받은 파일을 아냐에게 주면 깃헙에 올려둘게요. (오버레이는 그대로 두었어요 — 깃헙 반영이 확인되면 비워집니다.)</p>';
     openModal('saveModal');
     return;
@@ -1074,7 +1258,7 @@ function doSave() {
   var chain = Promise.resolve();
   var done = [];
   files.forEach(function (f) {
-    chain = chain.then(function () { return githubPutFile(pat, f); }).then(function () { done.push(f.label); });
+    chain = chain.then(function () { return f.delete ? githubDeleteFile(pat, f) : githubPutFile(pat, f); }).then(function () { done.push(f.label); });
   });
   chain.then(function () {
     state.dataVersion = state.dataVersion + 1;
@@ -1158,14 +1342,46 @@ function applyTheme(theme) {
   $('themeBtn').textContent = theme === 'dark' ? '☀ 라이트' : '☾ 다크';
 }
 
+/* ---------- 타일 크기 ---------- */
+/* 설정에서 변경. 작게/보통/크게 → 격자 열 수와 타일 안 글자 크기.
+   html data-tilesize로 CSS만 바꾸므로 탭 격자·전체 검색 격자 모두에 바로 적용되고,
+   localStorage에 저장돼 다시 열어도 유지된다. */
+function applyTileSize(size) {
+  if (size !== 'small' && size !== 'medium' && size !== 'large') size = 'medium';
+  document.documentElement.setAttribute('data-tilesize', size);
+  try { localStorage.setItem(TILESIZE_KEY, size); } catch (e) {}
+  ['small', 'medium', 'large'].forEach(function (s) {
+    var b = $('size' + s.charAt(0).toUpperCase() + s.slice(1) + 'Btn');
+    if (b) b.setAttribute('aria-pressed', String(s === size));
+  });
+}
+/* 탭 줄 고정 위치: 헤더 높이를 재서 sticky top으로 쓴다 (헤더는 줄바꿈으로 높이가 바뀐다). */
+function updateTabbarTop() {
+  var h = document.querySelector('.topbar');
+  if (h) document.documentElement.style.setProperty('--tabbar-top', h.offsetHeight + 'px');
+}
+
 /* ---------- 초기화 ---------- */
 function init() {
   addTabBtnEl = $('addTabBtn');
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
   applyTheme(theme === 'light' ? 'light' : 'dark');
+  try { applyTileSize(localStorage.getItem(TILESIZE_KEY) || 'medium'); } catch (e) { applyTileSize('medium'); }
+  updateTabbarTop();
+  window.addEventListener('resize', updateTabbarTop);
+  window.addEventListener('load', updateTabbarTop);
+  setTimeout(updateTabbarTop, 600);
+  $('statusLine').textContent = '금고 여는 중…';
 
   $('themeBtn').addEventListener('click', function () {
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+  ['small', 'medium', 'large'].forEach(function (s) {
+    var b = $('size' + s.charAt(0).toUpperCase() + s.slice(1) + 'Btn');
+    if (b) b.addEventListener('click', function () {
+      applyTileSize(s);
+      toast(s === 'small' ? '타일을 작게 바꿨어요' : s === 'large' ? '타일을 크게 바꿨어요' : '타일을 보통 크기로 바꿨어요');
+    });
   });
   $('settingsBtn').addEventListener('click', function () {
     $('patState').textContent = localStorage.getItem(PAT_KEY) ? '토큰이 저장되어 있어요.' : '토큰이 아직 없어요. PAT가 없으면 다운로드로 내보내기가 됩니다.';
@@ -1236,6 +1452,8 @@ function init() {
     var name = window.prompt('새 탭 이름');
     if (name) addTab(name);
   });
+  $('renameTabBtn').addEventListener('click', function () { if (state.activeTabId != null) renameTab(state.activeTabId); });
+  $('deleteTabBtn').addEventListener('click', function () { if (state.activeTabId != null) deleteTab(state.activeTabId); });
   $('copyPromptBtn').addEventListener('click', function () { copyText($('detailPrompt').value, '프롬프트를 복사했어요'); });
   $('copyUcBtn').addEventListener('click', function () { copyText($('detailUc').value, '네거티브를 복사했어요'); });
   $('editTileBtn').addEventListener('click', function () { if (state.detailTile) openEdit(state.detailTile); });

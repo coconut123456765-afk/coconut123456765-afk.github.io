@@ -9,19 +9,22 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
-    <span class="brand-dial" aria-hidden="true"></span>
-    <span class="brand-name">Vault:Don</span>
-    <span class="brand-sub">볼트</span>
-  </div>
-  <div class="global-search">
-    <input id="globalSearch" type="search" placeholder="전체 검색 — 19개 탭 전체에서 찾기" autocomplete="off" aria-label="전체 검색">
-    <span id="preloadState" class="preload-state" title="전체 데이터 미리 불러오기 상태">불러오는 중…</span>
-  </div>
-  <div class="top-actions">
-    <button id="saveBtn" class="btn btn-brass hidden" type="button">GitHub에 저장 <span id="saveCount" class="save-count"></span></button>
-    <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="테마 전환">☀ 라이트</button>
-    <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">⚙ 설정</button>
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-dial" aria-hidden="true"></span>
+      <span class="brand-name">VAULT<span class="brand-don">:DON</span></span>
+      <span class="brand-sub">프롬프트 보관함</span>
+    </div>
+    <div class="global-search">
+      <input id="globalSearch" type="search" placeholder="전체 검색 — 19개 탭 전체에서 찾기" autocomplete="off" aria-label="전체 검색">
+      <span id="preloadState" class="preload-state" title="전체 데이터 미리 불러오기 상태">불러오는 중…</span>
+    </div>
+    <div class="top-actions">
+      <span id="headerCounts" class="header-counts" title="탭 · 타일 개수"></span>
+      <button id="saveBtn" class="btn btn-brass hidden" type="button">GitHub에 저장 <span id="saveCount" class="save-count"></span></button>
+      <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="테마 전환">☀ 라이트</button>
+      <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">⚙ 설정</button>
+    </div>
   </div>
   <div class="hazard" aria-hidden="true"></div>
 </header>
@@ -38,6 +41,13 @@
   </nav>
 
   <section class="toolbar">
+    <div class="tab-info">
+      <span id="tabInfoText" class="tab-info-text"></span>
+      <span class="tab-info-actions">
+        <button id="renameTabBtn" class="btn btn-ghost btn-sm" type="button">이름 변경</button>
+        <button id="deleteTabBtn" class="btn btn-ghost btn-sm btn-danger-text" type="button">탭 삭제</button>
+      </span>
+    </div>
     <div class="toolbar-row">
       <input id="tabSearch" type="search" placeholder="이 탭에서 검색 (이름 · 프롬프트 · 키워드 · 설명 · 시리즈)" autocomplete="off" aria-label="탭 내 검색">
       <button id="addTileBtn" class="btn btn-brass" type="button">＋ 타일 추가</button>
@@ -55,9 +65,13 @@
   <section id="tabView" aria-label="타일 목록">
     <div id="tileGrid" class="tile-grid"></div>
     <div class="more-wrap"><button id="tabMoreBtn" class="btn btn-plate" type="button">더 보기</button></div>
-    <p id="emptyState" class="empty-state hidden">이 탭에 타일이 없습니다. (데이터 파일이 아직 없을 수 있습니다.)</p>
+    <p id="emptyState" class="empty-state hidden">빈 칸 — 이 탭에는 아직 타일이 없습니다.</p>
   </section>
 </main>
+
+<footer class="site-footer">
+  <span>Vault:Don</span> · <span id="footerCounts">탭 19개 · 타일 37,628개</span>
+</footer>
 
 <!-- 상세 보기 모달 -->
 <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailName">
@@ -73,7 +87,7 @@
     </dl>
     <label class="field-label" for="detailPrompt">프롬프트</label>
     <textarea id="detailPrompt" readonly rows="4"></textarea>
-    <div class="btn-row">
+    <div class="btn-row btn-col">
       <button id="copyPromptBtn" class="btn btn-brass" type="button">프롬프트 복사</button>
       <button id="copyUcBtn" class="btn btn-plate hidden" type="button">네거티브 복사</button>
     </div>
@@ -130,6 +144,14 @@
   <div class="modal-card">
     <button class="modal-close" type="button" data-close="settingsModal" aria-label="닫기">✕</button>
     <h2 id="settingsTitle" class="modal-title">설정</h2>
+    <h3 class="modal-sub">타일 크기</h3>
+    <p class="hint">타일 크기를 바꾸면 격자 열 수와 타일 크기가 바로 바뀝니다. 탭 목록과 총괄 검색 결과에 모두 적용되고, 다시 열어도 유지됩니다.</p>
+    <div class="btn-row" role="group" aria-label="타일 크기">
+      <button id="sizeSmallBtn" class="btn size-btn" type="button" data-size="small" aria-pressed="false">작게</button>
+      <button id="sizeMediumBtn" class="btn size-btn" type="button" data-size="medium" aria-pressed="true">보통</button>
+      <button id="sizeLargeBtn" class="btn size-btn" type="button" data-size="large" aria-pressed="false">크게</button>
+    </div>
+    <hr class="sep">
     <p class="hint">GitHub에 직접 저장하려면 Personal Access Token(PAT)이 필요합니다. GitHub에서 <strong>fine-grained PAT</strong>를 만들고, <strong>이 저장소 1곳에만 contents:write 권한</strong>을 주는 방식입니다. 토큰은 이 브라우저의 localStorage에만 저장되고, 코드나 파일에는 절대 기록되지 않습니다. 토큰을 채팅이나 파일로 보내달라고 하지 않습니다.</p>
     <label class="field-label" for="patInput">GitHub PAT (fine-grained, contents:write)</label>
     <input id="patInput" type="password" autocomplete="off" placeholder="ghp_… 또는 github_pat_…">
