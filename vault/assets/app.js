@@ -984,6 +984,9 @@ function openEdit(tile) {
   $('fDesc').value = tile ? tile.description || '' : '';
   $('fKeyword').value = tile ? tile.keyword || '' : '';
   $('fSeries').value = tile ? tile.series || '' : '';
+  // 고급 칸에 값이 이미 있으면 펼쳐서 보여주고, 비어 있으면 접어둔다
+  var hasAdvanced = tile && ((tile.description || '').trim() || (tile.keyword || '').trim() || (tile.series || '').trim());
+  $('editAdvanced').open = !!hasAdvanced;
   $('fThumbFile').value = '';
   $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb + ' (Cloudinary, 새 파일을 고르면 교체됩니다)' : '';
   $('thumbPreview').classList.add('hidden');

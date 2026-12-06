@@ -128,17 +128,21 @@ try {
       <textarea id="fPrompt" required rows="4"></textarea>
       <label class="field-label" for="fUc">네거티브 (uc)</label>
       <textarea id="fUc" rows="2"></textarea>
-      <label class="field-label" for="fDesc">설명</label>
-      <textarea id="fDesc" rows="2"></textarea>
-      <label class="field-label" for="fKeyword">키워드</label>
-      <input id="fKeyword" maxlength="200">
-      <label class="field-label" for="fSeries">시리즈</label>
-      <input id="fSeries" maxlength="100">
-      <label class="field-label" for="fThumbFile">썸네일 이미지 (정사각형으로 자동 크롭 · 384×384 JPEG 품질 85 · 메타데이터 제거 · Cloudinary에 바로 업로드)</label>
+      <label class="field-label" for="fThumbFile">썸네일 이미지</label>
+      <p class="hint">정사각형으로 자동 크롭 · 384×384 JPEG 품질 85 · 메타데이터 제거 · Cloudinary에 바로 업로드</p>
       <input id="fThumbFile" type="file" accept="image/*">
       <img id="thumbPreview" class="thumb-preview hidden" alt="썸네일 미리보기">
       <p id="thumbInfo" class="hint"></p>
       <button id="thumbRetryBtn" class="btn btn-plate hidden" type="button">업로드 다시 시도</button>
+      <details id="editAdvanced" class="adv">
+        <summary>고급 · 더 보기</summary>
+        <label class="field-label" for="fDesc">설명</label>
+        <textarea id="fDesc" rows="2"></textarea>
+        <label class="field-label" for="fKeyword">키워드</label>
+        <input id="fKeyword" maxlength="200">
+        <label class="field-label" for="fSeries">시리즈</label>
+        <input id="fSeries" maxlength="100">
+      </details>
       <div class="btn-row">
         <button class="btn btn-brass" type="submit">저장</button>
         <button class="btn btn-plate" type="button" data-close="editModal">취소</button>

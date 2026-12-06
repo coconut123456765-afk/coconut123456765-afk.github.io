@@ -352,6 +352,10 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .btn-col { flex-direction: column; }
 .btn-col .btn { width: 100%; }
 .hint { font-size: 13px; color: var(--muted); }
+/* 수정 모달 고급 접기 — 자주 쓰는 칸만 먼저 보이고 설명·키워드·시리즈는 접어둔다 */
+.adv { margin-top: 14px; border: 1px dashed var(--border); border-radius: 3px; padding: 0 12px 12px; }
+.adv > summary { cursor: pointer; padding: 10px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.adv[open] > summary { color: var(--brass); }
 .sep { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .detail-thumb-wrap { max-width: 360px; margin: 0 auto 10px; border-radius: 3px; background: linear-gradient(160deg, var(--plate1), var(--plate2) 55%, var(--plate3)); }
 .detail-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 3px; border: 1px solid var(--border); display: block; cursor: zoom-in; }
