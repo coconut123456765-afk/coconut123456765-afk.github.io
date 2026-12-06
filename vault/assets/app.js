@@ -1,0 +1,1224 @@
+/* Vault:Don — 바닐라 JS, 외부 의존 없음. 데이터는 data/*.json에서만 읽음. */
+'use strict';
+
+var OWNER = 'coconut123456765-afk';
+var REPO = 'coconut123456765-afk.github.io';
+var BRANCH = 'main';
+var OVERLAY_KEY = 'vault-overlay-v1';
+var PAT_KEY = 'vault-pat';
+var THEME_KEY = 'vault-theme';
+var CLOUD_NAME = 'x4eukv2d';
+var UPLOAD_PRESET = 'Unsigned';
+var PAGE = 96;
+var FIRST_TABS = 7;
+
+/* ---------- 시리즈 기준 (PLAN.md 기준값, 런타임에 prompt 괄호에서 파생) ---------- */
+var SERIES = [
+  { ko: '포켓몬', aliases: ['pokemon', 'pocket monsters'] },
+  { ko: '페이트', aliases: ['fate', 'fate/grand order', 'fate/stay night', 'fate series', 'fate/apocrypha', 'fate/kaleid liner', 'fate/extra', 'fate/strange fake', 'fate/samurai remnant'] },
+  { ko: '칸코레', aliases: ['kancolle', 'kantai collection'] },
+  { ko: '아이돌마스터', aliases: ['idolmaster', 'the idolmaster', 'idolmaster cinderella girls', 'idolmaster million live', 'idolmaster shiny colors', 'idolmaster side m'] },
+  { ko: '블루아카이브', aliases: ['blue archive'] },
+  { ko: '명일방주', aliases: ['arknights'] },
+  { ko: '동방 프로젝트', aliases: ['touhou', 'touhou project'] },
+  { ko: '파이어 엠블렘', aliases: ['fire emblem'] },
+  { ko: '벽람항로', aliases: ['azur lane'] },
+  { ko: '원신', aliases: ['genshin impact', 'genshin'] },
+  { ko: '우마무스메', aliases: ['umamusume', 'umamusume pretty derby'] },
+  { ko: '소녀전선', aliases: ["girls' frontline", 'girls frontline', 'girlsfrontline'] },
+  { ko: '케모노 프렌즈', aliases: ['kemono friends'] },
+  { ko: '붕괴: 스타레일', aliases: ['honkai: star rail', 'honkai star rail'] },
+  { ko: '그랑블루 판타지', aliases: ['granblue fantasy', 'granblue'] },
+  { ko: '걸즈 앤 판처', aliases: ['girls und panzer', 'girls und panzer'] },
+  { ko: '리그 오브 레전드', aliases: ['league of legends', 'lol'] },
+  { ko: '원피스', aliases: ['one piece'] },
+  { ko: '니케', aliases: ['nikke', 'goddess of victory: nikke'] },
+  { ko: '프로젝트 문', aliases: ['project moon', 'limbus company', 'library of ruina', 'lobotomy corporation', 'lobcorp'] },
+  { ko: '스플래툰', aliases: ['splatoon'] },
+  { ko: '프린세스 커넥트', aliases: ['princess connect!', 'princess connect', 'priconne'] },
+  { ko: '제노블레이드', aliases: ['xenoblade', 'xenoblade chronicles'] },
+  { ko: '오버워치', aliases: ['overwatch'] },
+  { ko: '명조', aliases: ['wuthering waves', 'wuthering', 'meichao'] },
+  { ko: '헤타리아', aliases: ['hetalia'] },
+  { ko: 'pgr', aliases: ['pgr', 'punishing: gray raven', 'punishing gray raven'] },
+  { ko: 'mega man', aliases: ['mega man', 'megaman', 'rockman'] }
+];
+var NON_SERIES = { '1stcostume': 1, '2ndcostume': 1, '3rdcostume': 1, 'character': 1, '1st': 1, '2nd': 1, '3rd': 1, '1차의상': 1, '캐릭터': 1 };
+
+/* 이름 교차 별칭 (한글 ↔ 영어) */
+var NAME_ALIASES = [
+  ['아나스타샤', ['anastasia']], ['돈키호테', ['donquixote', 'donki', 'donkihotede']],
+  ['아니스', ['anis', 'anise']], ['아루', ['aru']], ['릴파', ['lilpa']], ['카린', ['karin']],
+  ['포켓몬', ['pokemon']], ['페이트', ['fate']], ['칸코레', ['kancolle']],
+  ['아이돌마스터', ['idolmaster']], ['블루아카이브', ['bluearchive']], ['명일방주', ['arknights']],
+  ['동방', ['touhou']], ['원신', ['genshin']], ['우마무스메', ['umamusume']],
+  ['소녀전선', ['girlsfrontline']], ['케모노프렌즈', ['kemonofriends']], ['니케', ['nikke']],
+  ['스플래툰', ['splatoon']], ['오버워치', ['overwatch']], ['헤타리아', ['hetalia']],
+  ['원피스', ['onepiece']], ['명조', ['wutheringwaves']]
+];
+
+/* ---------- 상태 ---------- */
+var state = {
+  tabs: [],            // tabs.json 순서 (repo 원본)
+  tabOrder: [],        // 표시 순서 (오버레이 적용 후)
+  dataVersion: 1,
+  activeTabId: null,
+  tiles: {},           // tabId -> 타일 배열
+  loadedTabs: {},      // tabId -> true (fetch 완료, 404 포함)
+  query: '',
+  globalQuery: '',
+  grpFilter: '',
+  seriesFilter: '',
+  shown: PAGE,
+  globalShown: PAGE,
+  globalResults: [],
+  reorderMode: false,
+  overlay: null,       // {baseVersion, changedTabs, tabOrder, thumbs}
+  editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
+  pendingThumb: null,  // {key, dataUrl, size, note}
+  detailTile: null
+};
+
+var $ = function (id) { return document.getElementById(id); };
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function toast(msg) {
+  var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(t._tm); t._tm = setTimeout(function () { t.classList.add('hidden'); }, 2200);
+}
+
+/* ---------- 한글 유틸 ---------- */
+var CHOSEONG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+function toChoseong(str) {
+  var out = '';
+  for (var i = 0; i < str.length; i++) {
+    var code = str.charCodeAt(i);
+    if (code >= 0xAC00 && code <= 0xD7A3) out += CHOSEONG[Math.floor((code - 0xAC00) / 588)];
+    else if (code >= 0x3131 && code <= 0x314E) out += str[i];
+    else out += str[i];
+  }
+  return out;
+}
+function isChoseongOnly(s) { return /^[ㄱ-ㅎ]+$/.test(s); }
+
+var ROM_CHO = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+var ROM_JUNG = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+var ROM_JONG = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+function romanize(str) {
+  var out = '';
+  for (var i = 0; i < str.length; i++) {
+    var code = str.charCodeAt(i);
+    if (code >= 0xAC00 && code <= 0xD7A3) {
+      var s = code - 0xAC00;
+      out += ROM_CHO[Math.floor(s / 588)] + ROM_JUNG[Math.floor((s % 588) / 28)] + ROM_JONG[s % 28];
+    } else out += str[i];
+  }
+  return out;
+}
+
+/* QWERTY(두벌식) 입력 → 한글 변환: 잘못된 키보드 레이아웃으로 친 검색어 교차 */
+var Q_CHO = { r: 'ㄱ', R: 'ㄲ', s: 'ㄴ', e: 'ㄷ', E: 'ㄸ', f: 'ㄹ', a: 'ㅁ', q: 'ㅂ', Q: 'ㅃ', t: 'ㅅ', T: 'ㅆ', d: 'ㅇ', w: 'ㅈ', W: 'ㅉ', c: 'ㅊ', z: 'ㅋ', x: 'ㅌ', v: 'ㅍ', g: 'ㅎ' };
+var Q_JUNG = { k: 'ㅏ', o: 'ㅐ', i: 'ㅑ', O: 'ㅒ', j: 'ㅓ', p: 'ㅔ', u: 'ㅕ', P: 'ㅖ', h: 'ㅗ', hk: 'ㅘ', ho: 'ㅙ', hl: 'ㅚ', y: 'ㅛ', n: 'ㅜ', nj: 'ㅝ', np: 'ㅞ', nl: 'ㅟ', b: 'ㅠ', m: 'ㅡ', ml: 'ㅢ', l: 'ㅣ' };
+var Q_JONG = { r: 'ㄱ', R: 'ㄲ', rt: 'ㄳ', s: 'ㄴ', sw: 'ㄵ', sg: 'ㄶ', e: 'ㄷ', f: 'ㄹ', fr: 'ㄺ', fa: 'ㄻ', fq: 'ㄼ', ft: 'ㄽ', fx: 'ㄾ', fv: 'ㄿ', fg: 'ㅀ', a: 'ㅁ', q: 'ㅂ', qt: 'ㅄ', t: 'ㅅ', T: 'ㅆ', d: 'ㅇ', w: 'ㅈ', c: 'ㅊ', z: 'ㅋ', x: 'ㅌ', v: 'ㅍ', g: 'ㅎ' };
+var JAMO_CHO = { 'ㄱ': 0, 'ㄲ': 1, 'ㄴ': 2, 'ㄷ': 3, 'ㄸ': 4, 'ㄹ': 5, 'ㅁ': 6, 'ㅂ': 7, 'ㅃ': 8, 'ㅅ': 9, 'ㅆ': 10, 'ㅇ': 11, 'ㅈ': 12, 'ㅉ': 13, 'ㅊ': 14, 'ㅋ': 15, 'ㅌ': 16, 'ㅍ': 17, 'ㅎ': 18 };
+var JAMO_JUNG = { 'ㅏ': 0, 'ㅐ': 1, 'ㅑ': 2, 'ㅒ': 3, 'ㅓ': 4, 'ㅔ': 5, 'ㅕ': 6, 'ㅖ': 7, 'ㅗ': 8, 'ㅘ': 9, 'ㅙ': 10, 'ㅚ': 11, 'ㅛ': 12, 'ㅜ': 13, 'ㅝ': 14, 'ㅞ': 15, 'ㅟ': 16, 'ㅠ': 17, 'ㅡ': 18, 'ㅢ': 19, 'ㅣ': 20 };
+var JAMO_JONG = { '': 0, 'ㄱ': 1, 'ㄲ': 2, 'ㄳ': 3, 'ㄴ': 4, 'ㄵ': 5, 'ㄶ': 6, 'ㄷ': 7, 'ㄹ': 8, 'ㄺ': 9, 'ㄻ': 10, 'ㄼ': 11, 'ㄽ': 12, 'ㄾ': 13, 'ㄿ': 14, 'ㅀ': 15, 'ㅁ': 16, 'ㅂ': 17, 'ㅄ': 18, 'ㅅ': 19, 'ㅆ': 20, 'ㅇ': 21, 'ㅈ': 22, 'ㅊ': 23, 'ㅋ': 24, 'ㅌ': 25, 'ㅍ': 26, 'ㅎ': 27 };
+function qwertyToHangul(input) {
+  var jamos = []; // {t:'c'|'v', j:string}
+  for (var i = 0; i < input.length; i++) {
+    var ch = input[i];
+    var two = input.slice(i, i + 2);
+    if (Q_JUNG[two]) { jamos.push({ t: 'v', j: Q_JUNG[two] }); i++; continue; }
+    if (Q_CHO[ch]) { jamos.push({ t: 'c', j: Q_CHO[ch] }); continue; }
+    if (Q_JUNG[ch]) { jamos.push({ t: 'v', j: Q_JUNG[ch] }); continue; }
+    jamos.push({ t: 'x', j: ch });
+  }
+  var out = '', idx = 0;
+  while (idx < jamos.length) {
+    var a = jamos[idx];
+    if (a.t !== 'c' || idx + 1 >= jamos.length || jamos[idx + 1].t !== 'v') { out += a.j; idx++; continue; }
+    var cho = a.j, jung = jamos[idx + 1].j, jong = '', consumed = 2;
+    if (idx + 2 < jamos.length && jamos[idx + 2].t === 'c') {
+      var c2 = jamos[idx + 2].j;
+      var nextIsVowel = idx + 3 < jamos.length && jamos[idx + 3].t === 'v';
+      if (!nextIsVowel) {
+        // 겹받침 시도 (자모 두 개 → 겹받침 자모)
+        var DOUBLE_JONG = { 'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ', 'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ', 'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ', 'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ' };
+        if (idx + 3 < jamos.length && jamos[idx + 3].t === 'c' && DOUBLE_JONG[c2 + jamos[idx + 3].j]) {
+          jong = DOUBLE_JONG[c2 + jamos[idx + 3].j]; consumed = 4;
+        } else if (JAMO_JONG[c2] != null) { jong = c2; consumed = 3; }
+      }
+    }
+    if (JAMO_CHO[cho] == null || JAMO_JUNG[jung] == null || JAMO_JONG[jong] == null) { out += cho + jung; idx += 2; continue; }
+    out += String.fromCharCode(0xAC00 + JAMO_CHO[cho] * 588 + JAMO_JUNG[jung] * 28 + JAMO_JONG[jong]);
+    idx += consumed;
+  }
+  return out;
+}
+
+/* ---------- 정규화 · 퍼지 ---------- */
+function norm(s) { return String(s || '').toLowerCase().replace(/[\s_\-]+/g, ''); }
+function normLoose(s) { return String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, ''); }
+
+function bigrams(s) {
+  var set = {};
+  for (var i = 0; i < s.length - 1; i++) set[s.slice(i, i + 2)] = 1;
+  return set;
+}
+function dice(a, b) {
+  if (!a || !b) return 0;
+  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  var A = bigrams(a), B = bigrams(b), inter = 0, sizeA = 0, sizeB = 0, k;
+  for (k in A) sizeA++;
+  for (k in B) sizeB++;
+  for (k in A) if (B[k]) inter++;
+  return sizeA + sizeB === 0 ? 0 : (2 * inter) / (sizeA + sizeB);
+}
+function isSubsequence(needle, hay) {
+  var j = 0;
+  for (var i = 0; i < hay.length && j < needle.length; i++) if (hay[i] === needle[j]) j++;
+  return j === needle.length;
+}
+/* 한 토큰이 한 필드 텍스트에 닿는지 — 타일별 검색 인덱스(WeakMap 캐시)로 반복 계산 방지.
+   필드를 '|'로 이어붙인 단일 문자열로 검사해 indexOf 횟수를 줄인다. */
+var searchCache = new WeakMap();
+function getSearchIndex(tile) {
+  var idx = searchCache.get(tile);
+  if (idx) return idx;
+  var fields = [tile.name, tile.prompt, tile.keyword, tile.description, tile.series, deriveSeries(tile)];
+  idx = {
+    norm: fields.map(function (f) { return norm(f); }).join('|'),
+    norms: fields.map(function (f) { return norm(f); }),
+    cho: fields.map(function (f) { return toChoseong(String(f || '')).replace(/[\s_\-]+/g, ''); }).join('|'),
+    rom: fields.map(function (f) { return norm(romanize(String(f || ''))); }).join('|'),
+    words: []
+  };
+  fields.forEach(function (f) {
+    String(f || '').toLowerCase().split(/[^0-9a-z가-힣]+/).filter(Boolean).forEach(function (w) {
+      var nw = norm(w);
+      if (nw) idx.words.push(nw);
+    });
+  });
+  searchCache.set(tile, idx);
+  return idx;
+}
+function diceWithPrefilter(tok, tokBigrams, word) {
+  // 공유 바이그램이 하나도 없으면 dice ≥ 0.55가 될 수 없음
+  // (dice = 2*inter/(sA+sB) ≥ 0.55이면 inter ≥ 1이 반드시 필요)
+  // — 이 조건만으로 거름. 길이 bound는 집합 크기와 달라 거짓 음성을 낼 수 있어 쓰지 않음.
+  var shared = false;
+  for (var i = 0; i < tokBigrams.length; i++) if (word.indexOf(tokBigrams[i]) !== -1) { shared = true; break; }
+  if (!shared) return 0;
+  return dice(tok, word);
+}
+function tokenMatchesIndex(v, idx) {
+  var tok = v.t;
+  if (idx.norm.indexOf(tok) !== -1) return true;
+  // 한글 초성
+  if (isChoseongOnly(tok) && idx.cho.indexOf(tok) !== -1) return true;
+  if (/^[a-z]+$/.test(tok)) {
+    // QWERTY → 한글 교차
+    if (v.hang && idx.norm.indexOf(v.hang) !== -1) return true;
+    // 한글 → 로마자 교차
+    if (idx.rom.indexOf(tok) !== -1) return true;
+  }
+  if (/[가-힣]/.test(tok) && v.rom && idx.rom.indexOf(v.rom) !== -1) return true;
+  // 부분 문자열(subsequence) + 가벼운 오타 허용(단어 단위 바이그램 유사도)
+  // subsequence는 필드 경계를 넘지 않도록 필드별로 검사한다.
+  // 비싼 검사는 이어붙인 문자열에서의 값싼 필요조건으로 먼저 거른다.
+  if (tok.length >= 3) {
+    var allChars = true;
+    for (var c = 0; c < v.chars.length; c++) if (idx.norm.indexOf(v.chars[c]) === -1) { allChars = false; break; }
+    if (allChars) {
+      for (var k = 0; k < idx.norms.length; k++) {
+        var f = idx.norms[k];
+        var first = f.indexOf(tok[0]);
+        if (first !== -1 && f.lastIndexOf(tok[tok.length - 1]) > first && isSubsequence(tok, f)) return true;
+      }
+    }
+    var anyBigram = false;
+    for (var b = 0; b < v.bigrams.length; b++) if (idx.norm.indexOf(v.bigrams[b]) !== -1) { anyBigram = true; break; }
+    if (anyBigram) {
+      for (var j = 0; j < idx.words.length; j++) {
+        if (diceWithPrefilter(tok, v.bigrams, idx.words[j]) >= 0.55) return true;
+      }
+      // 짧은 필드 전체와의 유사도 (예: 이름이 토큰과 살짝 다른 경우)
+      for (var m = 0; m < idx.norms.length; m++) {
+        if (idx.norms[m].length <= 40 && dice(tok, idx.norms[m]) >= 0.6) return true;
+      }
+    }
+  }
+  return false;
+}
+/* 쿼리 전처리 — 타일마다 반복하지 않도록 한 번만 계산 */
+var EXPAND_MAP = {};
+NAME_ALIASES.forEach(function (pair) {
+  var ko = norm(pair[0]);
+  pair[1].forEach(function (e) {
+    var en = norm(e);
+    (EXPAND_MAP[ko] = EXPAND_MAP[ko] || []).push(en);
+    (EXPAND_MAP[en] = EXPAND_MAP[en] || []).push(ko);
+  });
+});
+function prepareQuery(query) {
+  return String(query || '').trim().toLowerCase().split(/[\s,]+/).filter(Boolean).map(function (tokRaw) {
+    var tok = norm(tokRaw);
+    function variantOf(t) {
+      var v = { t: t, hang: null, rom: null, chars: [], bigrams: [] };
+      if (/^[a-z]+$/.test(t)) { v.hang = norm(qwertyToHangul(t)); if (v.hang === t) v.hang = null; }
+      if (/[가-힣]/.test(t)) { v.rom = norm(romanize(t)); if (v.rom === t) v.rom = null; }
+      var seen = {};
+      for (var i = 0; i < t.length; i++) { if (!seen[t[i]]) { seen[t[i]] = 1; v.chars.push(t[i]); } }
+      for (var j = 0; j < t.length - 1; j++) v.bigrams.push(t.slice(j, j + 2));
+      return v;
+    }
+    var variants = [variantOf(tok)];
+    (EXPAND_MAP[tok] || []).forEach(function (e) { variants.push(variantOf(e)); });
+    return { tok: tok, variants: variants };
+  });
+}
+function tileMatchesPrepared(tile, prepared) {
+  if (!prepared.length) return true;
+  var idx = getSearchIndex(tile);
+  return prepared.every(function (p) {
+    return p.variants.some(function (v) { return tokenMatchesIndex(v, idx); });
+  });
+}
+function tileMatches(tile, query) {
+  if (!query) return true;
+  return tileMatchesPrepared(tile, prepareQuery(query));
+}
+function scoreTile(tile, query) {
+  if (!query) return 1;
+  var tokens = String(query).trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+  var score = 0;
+  tokens.forEach(function (tokRaw) {
+    var tok = norm(tokRaw);
+    if (norm(tile.name).indexOf(tok) !== -1) score += 10;
+    else if (norm(tile.keyword).indexOf(tok) !== -1) score += 6;
+    else if (norm(tile.prompt).indexOf(tok) !== -1) score += 4;
+    else score += 1;
+  });
+  return score;
+}
+
+/* ---------- 시리즈 파생 ---------- */
+function normSeriesKey(s) { return String(s || '').toLowerCase().replace(/[\s_\-:'’!]+/g, ''); }
+function matchSeriesKey(raw) {
+  var n = normSeriesKey(raw);
+  if (!n || NON_SERIES[n]) return null;
+  for (var i = 0; i < SERIES.length; i++) {
+    var s = SERIES[i];
+    if (normSeriesKey(s.ko) === n) return s.ko;
+    for (var j = 0; j < s.aliases.length; j++) {
+      var a = normSeriesKey(s.aliases[j]);
+      if (n === a || n.indexOf(a) === 0 || a.indexOf(n) === 0) return s.ko;
+    }
+  }
+  return null;
+}
+/* 시리즈 파생.
+   실데이터 기준: series 필드가 이미 정식 라벨(한글 표기)이며, PLAN 기준값과 정확히 일치한다.
+   따라서 series 필드를 그대로 쓰고, 비어 있을 때만 prompt 괄호에서 파생한다.
+   '1차 의상'·'캐릭터'('1st costume'·'character')는 시리즈가 아니므로 제외한다.
+   (참고: prompt에 괄호가 없는 타일이 많아 괄호만으로는 기준값을 재현할 수 없다.
+   예: 'pikachu' — 괄호 없음, series='포켓몬' 514개) */
+function deriveSeries(tile) {
+  if (tile.series) {
+    if (NON_SERIES[normSeriesKey(tile.series)]) return '';
+    return tile.series;
+  }
+  var parens = String(tile.prompt || '').match(/\(([^()]*)\)/g) || [];
+  for (var i = 0; i < parens.length; i++) {
+    var inner = parens[i].slice(1, -1);
+    var hit = matchSeriesKey(inner);
+    if (hit) return hit;
+  }
+  return '';
+}
+function seriesChips(tiles) {
+  var counts = {};
+  tiles.forEach(function (t) {
+    var s = deriveSeries(t);
+    if (s) counts[s] = (counts[s] || 0) + 1;
+  });
+  return Object.keys(counts)
+    .map(function (k) { return { name: k, count: counts[k] }; })
+    .sort(function (a, b) { return b.count - a.count; })
+    .slice(0, 28);
+}
+
+/* ---------- 오버레이 ---------- */
+function loadOverlay() {
+  try {
+    var raw = localStorage.getItem(OVERLAY_KEY);
+    if (!raw) return null;
+    var o = JSON.parse(raw);
+    if (!o || typeof o !== 'object') return null;
+    o.changedTabs = o.changedTabs || {};
+    o.thumbs = o.thumbs || {};
+    return o;
+  } catch (e) { return null; }
+}
+function saveOverlay() {
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  localStorage.setItem(OVERLAY_KEY, JSON.stringify(state.overlay));
+}
+function markTabChanged(tabId) {
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  state.overlay.changedTabs[String(tabId)] = JSON.parse(JSON.stringify(state.tiles[tabId] || []));
+  saveOverlay();
+  globalCache.clear();
+  updateSaveBtn();
+}
+function overlayChangedCount() {
+  if (!state.overlay) return 0;
+  var n = Object.keys(state.overlay.changedTabs || {}).length;
+  if (state.overlay.tabOrder) n += 1;
+  return n;
+}
+function updateSaveBtn() {
+  var n = overlayChangedCount();
+  $('saveBtn').classList.toggle('hidden', n === 0);
+  $('saveCount').textContent = n ? '(' + n + ')' : '';
+}
+function applyOverlay() {
+  var o = state.overlay;
+  if (!o) return;
+  Object.keys(o.changedTabs || {}).forEach(function (tabId) {
+    state.tiles[tabId] = o.changedTabs[tabId];
+    state.loadedTabs[tabId] = true;
+  });
+  if (o.tabOrder && o.tabOrder.length) {
+    var known = {};
+    state.tabs.forEach(function (t) { known[t.id] = 1; });
+    var ordered = o.tabOrder.filter(function (id) { return known[id]; });
+    state.tabs.forEach(function (t) { if (ordered.indexOf(t.id) === -1) ordered.push(t.id); });
+    state.tabOrder = ordered;
+  }
+}
+
+/* ---------- 데이터 로드 ---------- */
+function fetchJson(path) {
+  return fetch(path).then(function (r) {
+    if (!r.ok) throw new Error(r.status + ' ' + path);
+    return r.json();
+  });
+}
+/* tiles-18.json(캐릭터 10,217개)은 깃헙 MCP 전송 상한을 넘겨서 2개 청크로 나눠 저장한다.
+   로드·저장 모두 이 표를 따른다. 청크 경계는 앞쪽 절반(ceil)이다. */
+var TILE_CHUNKS = { 18: ['tiles-18a.json', 'tiles-18b.json'] };
+function loadTabTiles(tabId) {
+  if (state.loadedTabs[tabId]) return Promise.resolve(state.tiles[tabId] || []);
+  var chunks = TILE_CHUNKS[tabId];
+  var p = chunks
+    ? Promise.all(chunks.map(function (f) { return fetchJson('data/' + f); })).then(function (parts) {
+        var out = [];
+        parts.forEach(function (a) { if (Array.isArray(a)) out = out.concat(a); });
+        return out;
+      })
+    : fetchJson('data/tiles-' + tabId + '.json');
+  return p.then(function (arr) {
+    state.tiles[tabId] = Array.isArray(arr) ? arr : [];
+    state.loadedTabs[tabId] = true;
+    return state.tiles[tabId];
+  }).catch(function () {
+    state.tiles[tabId] = [];
+    state.loadedTabs[tabId] = true;
+    return [];
+  });
+}
+function preloadAll() {
+  var ids = state.tabs.map(function (t) { return t.id; });
+  var done = 0;
+  function tick() {
+    done++;
+    $('preloadState').textContent = done >= ids.length
+      ? '전체 데이터 준비 완료'
+      : '전체 데이터 ' + done + '/' + ids.length + '개 탭 준비됨';
+    if (state.globalQuery) runGlobalSearch();
+  }
+  var queue = ids.filter(function (id) { return !state.loadedTabs[id]; });
+  if (!queue.length) { tick(); return; }
+  var i = 0, batch = 4;
+  function next() {
+    var slice = queue.slice(i, i + batch); i += batch;
+    if (!slice.length) return;
+    Promise.all(slice.map(function (id) { return loadTabTiles(id).then(tick, tick); })).then(next);
+  }
+  next();
+}
+
+/* ---------- 렌더링 ---------- */
+function tabById(id) {
+  for (var i = 0; i < state.tabs.length; i++) if (state.tabs[i].id === id) return state.tabs[i];
+  return null;
+}
+function orderedTabs() {
+  return state.tabOrder.map(function (id) { return tabById(id); }).filter(Boolean);
+}
+function tileCountOf(tab) {
+  var loaded = state.tiles[tab.id];
+  return loaded ? loaded.length : (tab.tileCount || 0);
+}
+
+function renderTabs() {
+  var strip = $('tabStrip');
+  strip.innerHTML = '';
+  orderedTabs().forEach(function (tab) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(tab.id === state.activeTabId));
+    b.dataset.tabId = tab.id;
+    b.innerHTML = esc(tab.name) + ' <span class="tab-count">' + tileCountOf(tab) + '</span>';
+    b.addEventListener('click', function () { if (!state._dragged) selectTab(tab.id, true); });
+    strip.appendChild(b);
+  });
+  renderMoreMenu();
+  var active = strip.querySelector('[data-tab-id="' + state.activeTabId + '"]');
+  if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function renderMoreMenu() {
+  var menu = $('moreMenu');
+  menu.innerHTML = '';
+  orderedTabs().slice(FIRST_TABS).forEach(function (tab) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = '<span>' + esc(tab.name) + '</span><span class="tab-count">' + tileCountOf(tab) + '</span>';
+    b.addEventListener('click', function () {
+      menu.classList.add('hidden');
+      $('moreBtn').setAttribute('aria-expanded', 'false');
+      selectTab(tab.id, true);
+      var el = $('tabStrip').querySelector('[data-tab-id="' + tab.id + '"]');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    });
+    menu.appendChild(b);
+  });
+}
+
+function currentTiles() { return state.tiles[state.activeTabId] || []; }
+function filteredTiles() {
+  var tiles = currentTiles();
+  var q = state.query.trim();
+  var prepared = prepareQuery(q);
+  var out = tiles.filter(function (t) {
+    if (state.grpFilter && (t.grp || '') !== state.grpFilter) return false;
+    if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
+    return tileMatchesPrepared(t, prepared);
+  });
+  if (q) {
+    var scores = new Map();
+    out.forEach(function (t) { scores.set(t, scoreTile(t, q)); });
+    out.sort(function (a, b) { return scores.get(b) - scores.get(a); });
+  }
+  return out;
+}
+
+/* Cloudinary 표시 URL. public_id 규칙: vault/<thumb키>.
+   이미지는 저장소가 아니라 Cloudinary에 둔다. 로컬 vault/thumbs/는 쓰지 않는다. */
+function cloudinaryUrl(key, w) {
+  return 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload/w_' + w + ',q_auto,f_auto/vault/' + encodeURIComponent(key) + '.jpg';
+}
+function thumbPlaceholderHtml() { return '<div class="thumb-ph">NO IMAGE</div>'; }
+/* 목록 그리드: w_400 변환. 아직 Cloudinary에 없으면(404) 플레이스홀더. */
+function thumbHtml(tile) {
+  var key = tile.thumb || '';
+  if (!key) return thumbPlaceholderHtml();
+  return '<img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" ' +
+    'onerror="this.outerHTML=\'<div class=&quot;thumb-ph&quot;>NO IMAGE</div>\'">';
+}
+
+function renderGrid() {
+  var list = filteredTiles();
+  var grid = $('tileGrid');
+  var show = list.slice(0, state.shown);
+  grid.innerHTML = show.map(function (t) {
+    var sub = [t.grp, deriveSeries(t)].filter(Boolean).join(' · ');
+    return '<button type="button" class="tile" data-tile-id="' + t.id + '">' +
+      thumbHtml(t) +
+      '<span class="tile-body" style="display:block"><span class="tile-title">' + esc(t.name) + '</span>' +
+      (sub ? '<span class="tile-sub">' + esc(sub) + '</span>' : '') +
+      '</span></button>';
+  }).join('');
+  grid.querySelectorAll('.tile').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var id = Number(el.dataset.tileId);
+      var tile = currentTiles().find(function (x) { return x.id === id; });
+      if (tile) openDetail(tile);
+    });
+  });
+  $('tabMoreBtn').style.display = list.length > state.shown ? '' : 'none';
+  $('emptyState').classList.toggle('hidden', list.length !== 0);
+  var tab = tabById(state.activeTabId);
+  $('statusLine').textContent = tab
+    ? tab.name + ' · 총 ' + currentTiles().length + '개' +
+      (state.query || state.grpFilter || state.seriesFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
+      ' · 표시 ' + show.length + '개'
+    : '';
+}
+
+function renderChips() {
+  var row = $('chipRow');
+  row.innerHTML = '';
+  var tiles = currentTiles();
+  if (!tiles.length) return;
+  // 그룹 칩 (최애 탭 포함 전 탭)
+  var groups = [], counts = {};
+  tiles.forEach(function (t) {
+    var g = t.grp || '(그룹 없음)';
+    if (!counts[g]) { counts[g] = 0; groups.push(g); }
+    counts[g]++;
+  });
+  groups.forEach(function (g) {
+    var c = document.createElement('button');
+    c.type = 'button'; c.className = 'chip';
+    c.setAttribute('aria-pressed', String(state.grpFilter === g));
+    c.innerHTML = esc(g) + ' <span class="chip-count">' + counts[g] + '</span>';
+    c.addEventListener('click', function () {
+      state.grpFilter = state.grpFilter === g ? '' : g;
+      state.shown = PAGE; renderChips(); renderGrid();
+    });
+    row.appendChild(c);
+  });
+  // 시리즈 칩 — 캐릭터 탭(id 18)
+  if (state.activeTabId === 18) {
+    var chips = seriesChips(tiles);
+    if (chips.length) {
+      var sep = document.createElement('span');
+      sep.className = 'chip-sep'; sep.textContent = '시리즈';
+      row.appendChild(sep);
+      chips.forEach(function (s) {
+        var c = document.createElement('button');
+        c.type = 'button'; c.className = 'chip';
+        c.setAttribute('aria-pressed', String(state.seriesFilter === s.name));
+        c.innerHTML = esc(s.name) + ' <span class="chip-count">' + s.count + '</span>';
+        c.addEventListener('click', function () {
+          state.seriesFilter = state.seriesFilter === s.name ? '' : s.name;
+          state.shown = PAGE; renderChips(); renderGrid();
+        });
+        row.appendChild(c);
+      });
+    }
+  }
+}
+
+function renderAll() { renderTabs(); renderChips(); renderGrid(); }
+
+/* ---------- 탭 선택 ---------- */
+function selectTab(tabId, focusSearch) {
+  state.activeTabId = tabId;
+  state.query = '';
+  state.grpFilter = '';
+  state.seriesFilter = '';
+  state.shown = PAGE;
+  $('tabSearch').value = '';
+  $('globalSearch').value = '';
+  state.globalQuery = '';
+  $('globalResults').classList.add('hidden');
+  $('tabView').classList.remove('hidden');
+  loadTabTiles(tabId).then(function () { renderAll(); });
+  renderAll();
+}
+
+/* ---------- 전체 검색 ---------- */
+var globalCache = new Map();
+function runGlobalSearch() {
+  var q = state.globalQuery.trim();
+  if (!q) {
+    $('globalResults').classList.add('hidden');
+    $('tabView').classList.remove('hidden');
+    return;
+  }
+  var key = q.toLowerCase();
+  if (globalCache.has(key)) {
+    state.globalResults = globalCache.get(key);
+    state.globalShown = PAGE;
+    renderGlobal();
+    return;
+  }
+  var prepared = prepareQuery(q);
+  var results = [];
+  state.tabs.forEach(function (tab) {
+    (state.tiles[tab.id] || []).forEach(function (t) {
+      if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q) });
+    });
+  });
+  results.sort(function (a, b) { return b.score - a.score; });
+  if (globalCache.size > 20) globalCache.delete(globalCache.keys().next().value);
+  globalCache.set(key, results);
+  state.globalResults = results;
+  state.globalShown = PAGE;
+  renderGlobal();
+}
+function renderGlobal() {
+  var q = state.globalQuery.trim();
+  $('tabView').classList.add('hidden');
+  $('globalResults').classList.remove('hidden');
+  var loadedCount = state.tabs.filter(function (t) { return state.loadedTabs[t.id]; }).length;
+  $('globalTitle').textContent = '전체 검색: “' + q + '” — ' + state.globalResults.length + '개' +
+    (loadedCount < state.tabs.length ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : '');
+  var show = state.globalResults.slice(0, state.globalShown);
+  $('globalGrid').innerHTML = show.map(function (r) {
+    return '<button type="button" class="tile" data-tab-id="' + r.tab.id + '" data-tile-id="' + r.tile.id + '">' +
+      thumbHtml(r.tile) +
+      '<span class="tile-body" style="display:block"><span class="tile-title">' + esc(r.tile.name) + '</span>' +
+      '<span class="tile-sub">' + esc(r.tab.name) + (r.tile.grp ? ' · ' + esc(r.tile.grp) : '') + '</span>' +
+      '</span></button>';
+  }).join('');
+  $('globalGrid').querySelectorAll('.tile').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var tabId = Number(el.dataset.tabId), id = Number(el.dataset.tileId);
+      var tile = (state.tiles[tabId] || []).find(function (x) { return x.id === id; });
+      if (tile) openDetail(tile);
+    });
+  });
+  $('globalMoreBtn').style.display = state.globalResults.length > state.globalShown ? '' : 'none';
+}
+
+/* ---------- 상세 모달 ---------- */
+/* 상세 보기: w_800 변환 */
+function setThumbInto(imgEl, phEl, tile) {
+  var key = tile.thumb || '';
+  imgEl.classList.add('hidden'); phEl.classList.remove('hidden');
+  if (!key) return;
+  imgEl.onload = function () { imgEl.classList.remove('hidden'); phEl.classList.add('hidden'); };
+  imgEl.onerror = function () { imgEl.classList.add('hidden'); phEl.classList.remove('hidden'); };
+  imgEl.src = cloudinaryUrl(key, 800);
+}
+function openDetail(tile) {
+  state.detailTile = tile;
+  $('detailName').textContent = tile.name || '';
+  $('detailGrp').textContent = tile.grp || '—';
+  $('detailSeries').textContent = deriveSeries(tile) || tile.series || '—';
+  $('detailKeyword').textContent = tile.keyword || '—';
+  $('detailDesc').textContent = tile.description || '—';
+  $('detailPrompt').value = tile.prompt || '';
+  var hasUc = !!(tile.uc && tile.uc.trim());
+  $('copyUcBtn').classList.toggle('hidden', !hasUc);
+  $('detailUc').classList.toggle('hidden', !hasUc);
+  $('detailUcLabel').classList.toggle('hidden', !hasUc);
+  $('detailUc').value = tile.uc || '';
+  setThumbInto($('detailThumb'), $('detailThumbPh'), tile);
+  openModal('detailModal');
+}
+function openModal(id) { $(id).classList.remove('hidden'); }
+function closeModal(id) { $(id).classList.add('hidden'); }
+function copyText(text, msg) {
+  function done() { toast(msg || '복사했어요'); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+  } else { fallbackCopy(text); done(); }
+}
+function fallbackCopy(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+/* ---------- 편집 ---------- */
+function openEdit(tile) {
+  state.editing = tile ? { tabId: tile.tabId, id: tile.id } : { tabId: state.activeTabId, id: null };
+  state.pendingThumb = null;
+  $('editTitle').textContent = tile ? '타일 수정' : '타일 추가';
+  $('fName').value = tile ? tile.name || '' : '';
+  $('fGrp').value = tile ? tile.grp || '' : '';
+  $('fPrompt').value = tile ? tile.prompt || '' : '';
+  $('fUc').value = tile ? tile.uc || '' : '';
+  $('fDesc').value = tile ? tile.description || '' : '';
+  $('fKeyword').value = tile ? tile.keyword || '' : '';
+  $('fSeries').value = tile ? tile.series || '' : '';
+  $('fThumbFile').value = '';
+  $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb + ' (Cloudinary, 새 파일을 고르면 교체됩니다)' : '';
+  $('thumbPreview').classList.add('hidden');
+  $('thumbPreview').src = '';
+  $('thumbRetryBtn').classList.add('hidden');
+  openModal('editModal');
+  closeModal('detailModal');
+}
+function saveEdit(e) {
+  e.preventDefault();
+  var name = $('fName').value.trim();
+  var prompt = $('fPrompt').value.trim();
+  if (!name || !prompt) { toast('이름과 프롬프트는 필수예요'); return; }
+  var tabId = state.editing.tabId;
+  var tiles = state.tiles[tabId] || [];
+  var tile;
+  if (state.editing.id != null) {
+    tile = tiles.find(function (x) { return x.id === state.editing.id; });
+    if (!tile) { toast('타일을 찾지 못했어요'); return; }
+  } else {
+    var maxId = tiles.reduce(function (m, x) { return Math.max(m, x.id || 0); }, 0);
+    tile = { id: maxId + 1, tabId: tabId, postCount: 0, thumb: '' };
+    tiles.push(tile);
+  }
+  tile.name = name;
+  tile.grp = $('fGrp').value.trim();
+  tile.prompt = prompt;
+  tile.uc = $('fUc').value.trim();
+  tile.description = $('fDesc').value.trim();
+  tile.keyword = $('fKeyword').value.trim();
+  tile.series = $('fSeries').value.trim();
+  if (state.pendingThumb) {
+    if (!state.pendingThumb.uploaded) {
+      toast('썸네일 Cloudinary 업로드가 아직 안 됐어요. “업로드 다시 시도”를 눌러요.');
+      return;
+    }
+    tile.thumb = state.pendingThumb.key;
+  }
+  markTabChanged(tabId);
+  saveOverlay();
+  closeModal('editModal');
+  renderChips(); renderGrid(); renderTabs();
+  toast(state.editing.id != null ? '수정했어요 (저장 대기 중)' : '추가했어요 (저장 대기 중)');
+}
+function deleteTile() {
+  var tile = state.detailTile;
+  if (!tile) return;
+  if (!confirm('“' + tile.name + '” 타일을 삭제할까요?\n이미지는 Cloudinary에 남아 있습니다. 지우려면 Cloudinary 대시보드에서 직접 정리해야 해요.')) return;
+  var tiles = state.tiles[tile.tabId] || [];
+  var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
+  if (idx !== -1) tiles.splice(idx, 1);
+  markTabChanged(tile.tabId);
+  closeModal('detailModal');
+  renderChips(); renderGrid(); renderTabs();
+  toast('삭제했어요 (저장 대기 중)');
+}
+
+/* ---------- 썸네일 처리 (IMAGE_SPEC.md 규격) ---------- */
+function canvasToBlob(canvas, mime, q) {
+  return new Promise(function (res) {
+    canvas.toBlob(function (b) { res(b); }, mime, q);
+  });
+}
+function blobToDataUrl(blob) {
+  return new Promise(function (res, rej) {
+    var r = new FileReader();
+    r.onload = function () { res(r.result); };
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+}
+/* ---------- 썸네일 처리 (IMAGE_SPEC.md 규격 — Don 확정) ----------
+   타일 썸네일: 384×384 JPEG 품질 85, 메타데이터 제거 (실측 21,699~32,307바이트/장)
+   저장은 Cloudinary(public_id vault/<키>). 목록 표시는 w_400, 상세는 w_800,
+   라이트박스는 w_1600 변환을 쓴다. 로컬 vault/thumbs/는 쓰지 않는다.
+   원본은 절대 저장·업로드하지 않음. 캔버스 출력에는 EXIF 등 메타데이터가 들어가지 않음.
+   저장 전 바이트 크기 + SHA-256을 검증한 뒤 업로드한다. */
+function sha256Hex(blob) {
+  if (!window.crypto || !crypto.subtle || !blob.arrayBuffer) return Promise.resolve('');
+  return blob.arrayBuffer().then(function (buf) { return crypto.subtle.digest('SHA-256', buf); })
+    .then(function (hash) {
+      return Array.from(new Uint8Array(hash)).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    }).catch(function () { return ''; });
+}
+function makeThumbEntry(key, blob) {
+  return blobToDataUrl(blob).then(function (dataUrl) {
+    return sha256Hex(blob).then(function (sha) {
+      return { key: key, dataUrl: dataUrl, size: blob.size, sha256: sha };
+    });
+  });
+}
+function verifyThumbEntry(entry) {
+  var blob = dataUrlToBlob(entry.dataUrl);
+  if (blob.size !== entry.size) return Promise.reject(new Error('썸네일 바이트 크기 검증 실패 (' + entry.key + ')'));
+  if (!entry.sha256) return Promise.resolve(); // SHA-256 미지원 환경(비보안 컨텍스트)에서는 크기 검증만
+  return sha256Hex(blob).then(function (sha) {
+    if (sha !== entry.sha256) throw new Error('썸네일 SHA-256 검증 실패 (' + entry.key + ')');
+  });
+}
+function processThumb(file, key) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var size = Math.min(img.naturalWidth, img.naturalHeight);
+      if (!size) { reject(new Error('이미지를 읽지 못했어요')); return; }
+      var sx = (img.naturalWidth - size) / 2, sy = (img.naturalHeight - size) / 2;
+      var canvas = document.createElement('canvas');
+      canvas.width = 384; canvas.height = 384;
+      canvas.getContext('2d').drawImage(img, sx, sy, size, size, 0, 0, 384, 384);
+      canvasToBlob(canvas, 'image/jpeg', 0.85).then(function (blob) {
+        if (!blob) throw new Error('JPEG 인코딩에 실패했어요');
+        return makeThumbEntry(key, blob);
+      }).then(function (entry) {
+        // 바이트 크기 + SHA-256 검증: 스테이징할 바이트가 처리한 바이트와 같은지 재확인
+        return verifyThumbEntry(entry).then(function () {
+          resolve({ key: key, blob: dataUrlToBlob(entry.dataUrl), dataUrl: entry.dataUrl,
+            size: entry.size, sha256: entry.sha256, uploaded: false, secureUrl: '',
+            note: '384×384 JPEG q85 · ' + (entry.size / 1024).toFixed(1) + 'KB' +
+              (entry.sha256 ? ' · SHA-256 ' + entry.sha256.slice(0, 12) + '…' : ' · SHA-256 미지원 환경') });
+        });
+      }).catch(reject);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지 파일을 읽지 못했어요')); };
+    img.src = url;
+  });
+}
+/* Cloudinary Unsigned 업로드 (도시 방식과 동일). 원본이 아닌 처리본(384 q85)만 올린다.
+   public_id: vault/<키>. 반환된 secure_url의 public_id를 타일 thumb 키로 저장한다. */
+function uploadToCloudinary(entry) {
+  var fd = new FormData();
+  fd.append('file', entry.blob, entry.key + '.jpg');
+  fd.append('upload_preset', UPLOAD_PRESET);
+  fd.append('public_id', 'vault/' + entry.key);
+  return fetch('https://api.cloudinary.com/v1_1/' + CLOUD_NAME + '/image/upload', { method: 'POST', body: fd })
+    .then(function (r) {
+      if (!r.ok) return r.json().then(function (j) {
+        throw new Error('Cloudinary 업로드 실패: HTTP ' + r.status + ' ' + ((j && j.error && j.error.message) || ''));
+      }).catch(function (e) {
+        if (e && e.message && e.message.indexOf('Cloudinary 업로드 실패') === 0) throw e;
+        throw new Error('Cloudinary 업로드 실패: HTTP ' + r.status);
+      });
+      return r.json();
+    }).then(function (j) {
+      if (!j.secure_url || !j.public_id) throw new Error('Cloudinary 응답에 secure_url이 없어요');
+      return j;
+    });
+}
+
+/* ---------- GitHub 저장 ---------- */
+function b64encodeUtf8(s) {
+  var bytes = new TextEncoder().encode(s), bin = '';
+  var CHUNK = 8192;
+  for (var i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  return btoa(bin);
+}
+function downloadFile(name, content, mime) {
+  var blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'application/octet-stream' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function dataUrlToBlob(dataUrl) {
+  var parts = dataUrl.split(','), mime = parts[0].match(/:(.*?);/)[1];
+  var bin = atob(parts[1]), len = bin.length, arr = new Uint8Array(len);
+  for (var i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+function changedFiles() {
+  var files = [];
+  var o = state.overlay;
+  if (!o) return files;
+  Object.keys(o.changedTabs || {}).forEach(function (tabId) {
+    var arr = o.changedTabs[tabId];
+    var chunks = TILE_CHUNKS[tabId];
+    if (chunks) {
+      // 청크 탭은 쪼개서 저장한다 (로더의 경계와 동일: 앞쪽 절반).
+      var half = Math.ceil(arr.length / 2);
+      files.push({ path: 'vault/data/tiles-18a.json', content: JSON.stringify(arr.slice(0, half)), label: 'tiles-18a.json' });
+      files.push({ path: 'vault/data/tiles-18b.json', content: JSON.stringify(arr.slice(half)), label: 'tiles-18b.json' });
+    } else {
+      files.push({ path: 'vault/data/tiles-' + tabId + '.json', content: JSON.stringify(arr), label: 'tiles-' + tabId + '.json' });
+    }
+  });
+  // tabs.json은 변경이 있을 때마다 dataVersion+1과 함께 커밋한다.
+  // (타일만 바꿔도 버전을 올려야 다른 기기의 낡은 오버레이가 버려진다.)
+  if (files.length) {
+    var order = o.tabOrder || state.tabOrder;
+    var tabs = order.map(function (id) { return tabById(id); }).filter(Boolean)
+      .map(function (t) { return { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount }; });
+    files.push({ path: 'vault/data/tabs.json', content: JSON.stringify({ dataVersion: state.dataVersion + 1, tabs: tabs }), label: 'tabs.json' });
+  }
+  // 썸네일은 Cloudinary에 있으므로 GitHub 커밋 대상이 아니다 (JSON만 저장).
+  return files;
+}
+function githubPutFile(pat, file) {
+  var url = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + file.path;
+  var headers = { 'Authorization': 'Bearer ' + pat, 'Accept': 'application/vnd.github+json' };
+  return fetch(url + '?ref=' + BRANCH, { headers: headers }).then(function (r) {
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('SHA 조회 실패: HTTP ' + r.status);
+    return r.json();
+  }).then(function (meta) {
+    var body = {
+      message: 'Vault: ' + file.label + ' 업데이트',
+      content: file.blob ? '' : b64encodeUtf8(file.content),
+      branch: BRANCH
+    };
+    if (file.blob) {
+      return new Promise(function (res, rej) {
+        var fr = new FileReader();
+        fr.onload = function () { body.content = String(fr.result).split(',')[1]; res(); };
+        fr.onerror = rej;
+        fr.readAsDataURL(file.blob);
+      }).then(function () { return put(); });
+    }
+    return put();
+    function put() {
+      if (meta && meta.sha) body.sha = meta.sha;
+      return fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body) })
+        .then(function (r) { if (!r.ok) return r.json().then(function (j) { throw new Error('HTTP ' + r.status + ': ' + (j.message || '')); }); return r.json(); });
+    }
+  });
+}
+function doSave() {
+  var files = changedFiles();
+  if (!files.length) { toast('저장할 변경이 없어요'); return; }
+  var pat = localStorage.getItem(PAT_KEY) || '';
+  var body = $('saveBody');
+  if (!pat) {
+    files.forEach(function (f) {
+      if (f.blob) downloadFile(f.label.split('/').pop(), f.blob);
+      else downloadFile(f.label, f.content, 'application/json');
+    });
+    body.innerHTML = '<p>바뀐 파일 ' + files.length + '개를 다운로드로 내보냈어요.</p>' +
+      '<ul class="save-list">' + files.map(function (f) { return '<li>' + esc(f.path) + '</li>'; }).join('') + '</ul>' +
+      '<p>받은 파일을 아냐에게 주면 깃헙에 올려둘게요. (오버레이는 그대로 두었어요 — 깃헙 반영이 확인되면 비워집니다.)</p>';
+    openModal('saveModal');
+    return;
+  }
+  body.innerHTML = '<p>GitHub에 커밋하는 중… (' + files.length + '개 파일)</p>';
+  openModal('saveModal');
+  var chain = Promise.resolve();
+  var done = [];
+  files.forEach(function (f) {
+    chain = chain.then(function () { return githubPutFile(pat, f); }).then(function () { done.push(f.label); });
+  });
+  chain.then(function () {
+    state.dataVersion = state.dataVersion + 1;
+    state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+    saveOverlay();
+    updateSaveBtn();
+    body.innerHTML = '<p>저장했어요. 커밋된 파일:</p><ul class="save-list">' +
+      done.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul>' +
+      '<p>dataVersion이 ' + state.dataVersion + '로 갱신됐어요.</p>';
+    renderTabs();
+  }).catch(function (err) {
+    body.innerHTML = '<p>저장에 실패했어요. 오버레이는 그대로 두었으니 다시 시도할 수 있어요.</p>' +
+      '<p>오류: ' + esc(err.message || err) + '</p>';
+  });
+}
+
+/* ---------- 탭 순서 드래그 (마우스·터치, Pointer Events) ---------- */
+function setupReorder() {
+  var strip = $('tabStrip');
+  var drag = null;
+  strip.addEventListener('pointerdown', function (e) {
+    if (!state.reorderMode) return;
+    var tabEl = e.target.closest('.tab');
+    if (!tabEl) return;
+    drag = { el: tabEl, id: Number(tabEl.dataset.tabId), startX: e.clientX, startY: e.clientY, active: false };
+    tabEl.setPointerCapture(e.pointerId);
+  });
+  strip.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+    if (!drag.active && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+      drag.active = true; state._dragged = true;
+      drag.el.classList.add('drag-src');
+      strip.classList.add('dragging');
+    }
+    if (!drag.active) return;
+    // 끝 자동 스크롤
+    var rect = strip.getBoundingClientRect();
+    if (e.clientX < rect.left + 48) strip.scrollLeft -= 14;
+    else if (e.clientX > rect.right - 48) strip.scrollLeft += 14;
+    // 드롭 위치 표시
+    strip.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('drop-before', 'drop-after'); });
+    var over = document.elementFromPoint(e.clientX, e.clientY);
+    var target = over && over.closest ? over.closest('.tab') : null;
+    if (target && target !== drag.el) {
+      var r = target.getBoundingClientRect();
+      target.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+      drag.targetId = Number(target.dataset.tabId);
+      drag.before = e.clientX < r.left + r.width / 2;
+    } else { drag.targetId = null; }
+  });
+  function endDrag(e) {
+    if (!drag) return;
+    var d = drag; drag = null;
+    strip.classList.remove('dragging');
+    d.el.classList.remove('drag-src');
+    strip.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('drop-before', 'drop-after'); });
+    if (d.active && d.targetId != null && d.targetId !== d.id) {
+      var order = state.tabOrder.slice();
+      order.splice(order.indexOf(d.id), 1);
+      var at = order.indexOf(d.targetId);
+      order.splice(d.before ? at : at + 1, 0, d.id);
+      state.tabOrder = order;
+      if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+      state.overlay.tabOrder = order.slice();
+      saveOverlay();
+      updateSaveBtn();
+      renderTabs();
+      toast('탭 순서를 바꿨어요 (저장 대기 중)');
+    }
+    setTimeout(function () { state._dragged = false; }, 50);
+  }
+  strip.addEventListener('pointerup', endDrag);
+  strip.addEventListener('pointercancel', endDrag);
+}
+
+/* ---------- 테마 ---------- */
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem(THEME_KEY, theme);
+  $('themeBtn').textContent = theme === 'dark' ? '☀ 라이트' : '☾ 다크';
+}
+
+/* ---------- 초기화 ---------- */
+function init() {
+  var theme = localStorage.getItem(THEME_KEY) || 'dark';
+  applyTheme(theme === 'light' ? 'light' : 'dark');
+
+  $('themeBtn').addEventListener('click', function () {
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+  $('settingsBtn').addEventListener('click', function () {
+    $('patState').textContent = localStorage.getItem(PAT_KEY) ? '토큰이 저장되어 있어요.' : '토큰이 아직 없어요. PAT가 없으면 다운로드로 내보내기가 됩니다.';
+    openModal('settingsModal');
+  });
+  $('patSaveBtn').addEventListener('click', function () {
+    var v = $('patInput').value.trim();
+    if (!v) { $('patState').textContent = '토큰을 입력해 주세요.'; return; }
+    localStorage.setItem(PAT_KEY, v);
+    $('patInput').value = '';
+    $('patState').textContent = '토큰을 저장했어요. (이 브라우저에만 저장됩니다)';
+  });
+  $('patClearBtn').addEventListener('click', function () {
+    localStorage.removeItem(PAT_KEY);
+    $('patState').textContent = '토큰을 지웠어요.';
+  });
+  $('discardOverlayBtn').addEventListener('click', function () {
+    if (!confirm('스테이징된 변경(오버레이)을 모두 버릴까요? 깃헙에 아직 안 올라간 편집이 사라져요.')) return;
+    localStorage.removeItem(OVERLAY_KEY);
+    location.reload();
+  });
+  $('saveBtn').addEventListener('click', doSave);
+  $('moreBtn').addEventListener('click', function () {
+    var m = $('moreMenu');
+    var open = m.classList.toggle('hidden');
+    $('moreBtn').setAttribute('aria-expanded', String(!open));
+  });
+  document.addEventListener('click', function (e) {
+    if (!$('moreMenu').classList.contains('hidden') && !e.target.closest('.tabbar')) {
+      $('moreMenu').classList.add('hidden');
+      $('moreBtn').setAttribute('aria-expanded', 'false');
+    }
+  });
+  $('reorderBtn').addEventListener('click', function () {
+    state.reorderMode = !state.reorderMode;
+    $('reorderBtn').setAttribute('aria-pressed', String(state.reorderMode));
+    $('tabStrip').classList.toggle('reorder-on', state.reorderMode);
+    $('reorderBtn').textContent = state.reorderMode ? '✓ 순서 변경 중…' : '↕ 탭 순서';
+    if (state.reorderMode) toast('탭을 드래그해서 순서를 바꿔요. 끝나면 버튼을 다시 눌러요.');
+  });
+  setupReorder();
+
+  var debounce;
+  $('tabSearch').addEventListener('input', function () {
+    clearTimeout(debounce);
+    debounce = setTimeout(function () {
+      state.query = $('tabSearch').value;
+      state.shown = PAGE;
+      renderGrid();
+    }, 150);
+  });
+  $('globalSearch').addEventListener('input', function () {
+    clearTimeout(debounce);
+    debounce = setTimeout(function () {
+      state.globalQuery = $('globalSearch').value;
+      if (!state.globalQuery.trim()) {
+        $('globalResults').classList.add('hidden');
+        $('tabView').classList.remove('hidden');
+        return;
+      }
+      runGlobalSearch();
+    }, 200);
+  });
+  $('tabMoreBtn').addEventListener('click', function () { state.shown += PAGE; renderGrid(); });
+  $('globalMoreBtn').addEventListener('click', function () { state.globalShown += PAGE; renderGlobal(); });
+  $('addTileBtn').addEventListener('click', function () { openEdit(null); });
+  $('copyPromptBtn').addEventListener('click', function () { copyText($('detailPrompt').value, '프롬프트를 복사했어요'); });
+  $('copyUcBtn').addEventListener('click', function () { copyText($('detailUc').value, '네거티브를 복사했어요'); });
+  $('editTileBtn').addEventListener('click', function () { if (state.detailTile) openEdit(state.detailTile); });
+  $('deleteTileBtn').addEventListener('click', deleteTile);
+  $('editForm').addEventListener('submit', saveEdit);
+  function tryCloudinaryUpload() {
+    var entry = state.pendingThumb;
+    if (!entry || entry.uploaded) return;
+    $('thumbInfo').textContent = 'Cloudinary에 업로드 중… (vault/' + entry.key + ')';
+    $('thumbRetryBtn').classList.add('hidden');
+    uploadToCloudinary(entry).then(function (j) {
+      entry.uploaded = true;
+      entry.secureUrl = j.secure_url;
+      $('thumbInfo').textContent = 'Cloudinary에 올렸어요: ' + j.public_id + ' · ' + entry.note + ' (원본은 올리지 않았어요)';
+      $('thumbPreview').src = cloudinaryUrl(entry.key, 400);
+      $('thumbPreview').classList.remove('hidden');
+    }).catch(function (err) {
+      $('thumbInfo').textContent = 'Cloudinary 업로드 실패: ' + err.message + ' — “업로드 다시 시도”를 눌러요.';
+      $('thumbRetryBtn').classList.remove('hidden');
+    });
+  }
+  $('thumbRetryBtn').addEventListener('click', tryCloudinaryUpload);
+  $('fThumbFile').addEventListener('change', function () {
+    var file = $('fThumbFile').files[0];
+    if (!file) return;
+    var tileId = state.editing && state.editing.id != null ? state.editing.id : 'new-' + Date.now();
+    var key = 'thumb-' + state.activeTabId + '-' + tileId;
+    $('thumbInfo').textContent = '처리 중… (384×384 JPEG q85로 줄이는 중)';
+    $('thumbRetryBtn').classList.add('hidden');
+    processThumb(file, key).then(function (r) {
+      state.pendingThumb = r;
+      $('thumbPreview').src = r.dataUrl;
+      $('thumbPreview').classList.remove('hidden');
+      tryCloudinaryUpload();
+    }).catch(function (err) {
+      state.pendingThumb = null;
+      $('thumbInfo').textContent = '썸네일 처리 실패: ' + err.message;
+    });
+  });
+  // 상세 이미지 클릭 → 라이트박스 (w_1600)
+  $('detailThumb').addEventListener('click', function () {
+    if (!state.detailTile || !state.detailTile.thumb) return;
+    $('lightboxImg').src = cloudinaryUrl(state.detailTile.thumb, 1600);
+    openModal('lightboxModal');
+  });
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { closeModal(b.dataset.close); });
+  });
+  document.querySelectorAll('.modal').forEach(function (m) {
+    m.addEventListener('click', function (e) { if (e.target === m) m.classList.add('hidden'); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(function (m) { m.classList.add('hidden'); });
+  });
+
+  // 데이터 로드
+  state.overlay = loadOverlay();
+  fetchJson('data/tabs.json').then(function (meta) {
+    state.dataVersion = meta.dataVersion || 1;
+    state.tabs = meta.tabs || [];
+    state.tabOrder = state.tabs.map(function (t) { return t.id; });
+    if (state.overlay && state.overlay.baseVersion != null && state.overlay.baseVersion < state.dataVersion) {
+      // repo가 더 새 버전이면 오버레이 버림
+      localStorage.removeItem(OVERLAY_KEY);
+      state.overlay = null;
+      toast('깃헙 데이터가 더 새로워서 스테이징된 변경을 버렸어요');
+    }
+    applyOverlay();
+    state.activeTabId = state.tabOrder[0];
+    updateSaveBtn();
+    return loadTabTiles(state.activeTabId);
+  }).catch(function (err) {
+    $('statusLine').textContent = 'tabs.json을 불러오지 못했어요: ' + err.message;
+    state.tabs = [];
+  }).then(function () {
+    renderAll();
+    preloadAll();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);
