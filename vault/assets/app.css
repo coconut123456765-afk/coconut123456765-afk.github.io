@@ -141,13 +141,14 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
    헤더 아래에 고정된다 (스크롤해도 탭 줄이 헤더 뒤로 반쯤 잘려 지나가지 않음). */
 .tabbar { position: sticky; top: var(--tabbar-top, 90px); z-index: 40; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 12px 0 0; }
 .tab-strip {
-  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--brass) var(--plate3);
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-color: var(--brass) var(--plate3);
   flex: 1 1 auto; min-width: 0; padding-bottom: 10px;
   scroll-behavior: smooth;
 }
 /* 가로 스크롤바 — 다크 트랙 + 황동 손잡이, 높이 10px (탭 줄·칩 줄 공통).
    손잡이 모서리 0px: 둥근 모서리 때문에 손잡이 양끝에서 금색이 얇게 보이는 것을 없애고
-   금색이 트랙 높이 10px를 어느 위치에서나 꽉 채우게 함 */
+   금색이 트랙 높이 10px를 어느 위치에서나 꽉 채우게 함
+   scrollbar-width: thin은 빼 둠 — 크롬에서 금색 손잡이를 6px 얇은 크기로 묶어 버려서 높이 10px 규칙이 손잡이에 안 먹힘. 파이어폭스 색상은 scrollbar-color로 유지 */
 .tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 10px; }
 .tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 3px; }
 .tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 0; }
@@ -201,7 +202,7 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .toolbar { padding: 12px 0 0; }
 .toolbar-row { display: flex; gap: 8px; }
 .toolbar-row input { flex: 1; }
-.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: thin; scrollbar-color: var(--brass) var(--plate3); }
+.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-color: var(--brass) var(--plate3); }
 .chip-row:empty { display: none; }
 .chip {
   flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
