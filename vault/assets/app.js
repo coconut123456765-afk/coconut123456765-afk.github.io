@@ -1489,6 +1489,9 @@ function init() {
     $('reorderBtn').setAttribute('aria-pressed', String(state.reorderMode));
     $('tabStrip').classList.toggle('reorder-on', state.reorderMode);
     $('reorderBtn').textContent = state.reorderMode ? '✓ 순서 변경 중…' : '↕ 탭 순서';
+    // 순서 변경 모드 진입/종료 시 탭 줄을 다시 그려야 토글 버튼이 생긴다.
+    // (이전에는 renderTabs() 호출이 없어서 모드만 바뀌고 버튼이 DOM에 안 생겼음 — 2026-12-06 화면 확인에서 토글 없음으로 확인됨)
+    renderTabs();
     if (state.reorderMode) toast('탭을 드래그해서 순서를 바꿔요. 탭 옆 보기/더보기 버튼으로 레일 표시도 바꿀 수 있어요.');
   });
   setupReorder();

@@ -146,12 +146,16 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
   scroll-behavior: smooth;
 }
 /* 가로 스크롤바 — 다크 트랙 + 황동 손잡이, 높이 10px (탭 줄·칩 줄 공통).
-   손잡이 모서리 0px: 둥근 모서리 때문에 손잡이 양끝에서 금색이 얇게 보이는 것을 없애고
-   금색이 트랙 높이 10px를 어느 위치에서나 꽉 채우게 함
+   손잡이 모서리 0px + 트랙 모서리 0px: 트랙의 border-radius 3px이 손잡이 양끝을
+   둥글게 잘랐음 (화면 측정: 끝 3px 구간에서 2→4→6px로 얇아짐). 트랙·손잡이 둘 다
+   네모여야 금색이 10px 직사각형으로 꽉 차게 보인다. 손잡이 border: 0은
+   UA 기본 테두리가 손잡이를 안쪽으로 줄이는 것을 막는다.
+   측정값 15px 트랙은 padding-bottom(칩 줄 4px·탭 줄 10px) + 스크롤바 10px를
+   어두운 색이라 한 덩어리로 본 것으로, 트랙 자체는 10px이다.
    scrollbar-width: thin은 빼 둠 — 크롬에서 금색 손잡이를 6px 얇은 크기로 묶어 버려서 높이 10px 규칙이 손잡이에 안 먹힘. 파이어폭스 색상은 scrollbar-color로 유지 */
 .tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 10px; }
-.tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 3px; }
-.tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 0; }
+.tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 0; }
+.tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 0; border: 0; }
 .tab-strip.dragging { scroll-behavior: auto; }
 .tab {
   flex: 0 0 auto; padding: 12px 20px; border: 2px solid var(--border); border-radius: 3px 3px 0 0;
