@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vault:Don</title>
 <link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
-    <span class="brand-mark" aria-hidden="true">◆</span>
+    <span class="brand-dial" aria-hidden="true"></span>
     <span class="brand-name">Vault:Don</span>
     <span class="brand-sub">볼트</span>
   </div>
@@ -29,6 +30,7 @@
   <nav class="tabbar" aria-label="탭">
     <div id="tabStrip" class="tab-strip" role="tablist"></div>
     <div class="tabbar-side">
+      <button id="addTabBtn" class="tab-add" type="button" title="새 탭 추가">+ 탭 추가</button>
       <button id="moreBtn" class="btn btn-ghost" type="button" aria-haspopup="true" aria-expanded="false">더보기 ▾</button>
       <button id="reorderBtn" class="btn btn-ghost" type="button" aria-pressed="false" title="탭 순서를 드래그로 변경">↕ 탭 순서</button>
     </div>
@@ -61,8 +63,7 @@
 <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailName">
   <div class="modal-card">
     <button class="modal-close" type="button" data-close="detailModal" aria-label="닫기">✕</button>
-    <div class="detail-thumb-wrap"><img id="detailThumb" class="detail-thumb hidden" alt="" loading="lazy">
-    <div id="detailThumbPh" class="thumb-ph detail-thumb-ph">NO IMAGE</div></div>
+    <div id="detailThumbWrap" class="detail-thumb-wrap"><img id="detailThumb" class="detail-thumb hidden" alt="" loading="eager"></div>
     <h2 id="detailName" class="detail-name"></h2>
     <dl class="detail-meta">
       <div><dt>그룹</dt><dd id="detailGrp"></dd></div>
@@ -88,7 +89,7 @@
 <!-- 라이트박스 (상세 이미지 크게 보기, w_1600) -->
 <div id="lightboxModal" class="modal lightbox hidden" role="dialog" aria-modal="true" aria-label="이미지 크게 보기">
   <button class="modal-close lightbox-close" type="button" data-close="lightboxModal" aria-label="닫기">✕</button>
-  <img id="lightboxImg" class="lightbox-img" alt="" loading="lazy">
+  <img id="lightboxImg" class="lightbox-img" alt="" loading="eager">
 </div>
 
 <!-- 타일 추가/수정 모달 -->

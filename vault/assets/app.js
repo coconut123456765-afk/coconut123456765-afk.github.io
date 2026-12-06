@@ -389,6 +389,10 @@ function updateSaveBtn() {
 function applyOverlay() {
   var o = state.overlay;
   if (!o) return;
+  // 탭 추가로 생긴 탭 복원
+  (o.newTabs || []).forEach(function (nt) {
+    if (!tabById(nt.id)) state.tabs.push({ id: nt.id, name: nt.name, tileCount: 0 });
+  });
   Object.keys(o.changedTabs || {}).forEach(function (tabId) {
     state.tiles[tabId] = o.changedTabs[tabId];
     state.loadedTabs[tabId] = true;
@@ -434,7 +438,8 @@ function loadTabTiles(tabId) {
 }
 function preloadAll() {
   var ids = state.tabs.map(function (t) { return t.id; });
-  var done = 0;
+  // 이미 불러온 탭(첫 탭 등)도 개수에 포함해야 19/19가 된다.
+  var done = ids.filter(function (id) { return state.loadedTabs[id]; }).length;
   function tick() {
     done++;
     $('preloadState').textContent = done >= ids.length
@@ -469,7 +474,17 @@ function tileCountOf(tab) {
 function renderTabs() {
   var strip = $('tabStrip');
   strip.innerHTML = '';
-  orderedTabs().forEach(function (tab) {
+  // 탭 줄에는 앞 7개만 (RAIL_TAB_COUNT=7, 프로토타입과 동일).
+  // 더보기 소속 활성 탭은 레일에도 추가된다 (프로토타입 구조).
+  // 순서 변경 모드에서는 전부 렌더링해 드래그할 수 있게 한다.
+  var list = orderedTabs();
+  var visible = list.slice(0, FIRST_TABS);
+  if (!state.reorderMode && state.activeTabId != null && visible.every(function (t) { return t.id !== state.activeTabId; })) {
+    var active = tabById(state.activeTabId);
+    if (active) visible.push(active);
+  }
+  if (state.reorderMode) visible = list;
+  visible.forEach(function (tab) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'tab';
@@ -526,27 +541,51 @@ function filteredTiles() {
 function cloudinaryUrl(key, w) {
   return 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload/w_' + w + ',q_auto,f_auto/vault/' + encodeURIComponent(key) + '.jpg';
 }
-function thumbPlaceholderHtml() { return '<div class="thumb-ph">NO IMAGE</div>'; }
-/* 목록 그리드: w_400 변환. 아직 Cloudinary에 없으면(404) 플레이스홀더. */
-function thumbHtml(tile) {
+function firstChoseong(name) {
+  var s = String(name || '');
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i);
+    if (code >= 0xAC00 && code <= 0xD7A3) return CHOSEONG[Math.floor((code - 0xAC00) / 588)];
+    if (code >= 0x3131 && code <= 0x314E) return s[i];
+  }
+  return s.charAt(0) || '?';
+}
+function tileThumbError(img) {
+  var tileEl = img.closest('.tile');
+  if (!tileEl || tileEl.dataset.broken) return;
+  tileEl.dataset.broken = '1';
+  var nameEl = tileEl.querySelector('.tile-name');
+  var name = nameEl ? nameEl.textContent : '';
+  var media = tileEl.querySelector('.tile-media');
+  if (nameEl) nameEl.remove();
+  img.remove();
+  if (media) media.innerHTML = '<span class="tile-noimg"><span class="tile-cho">' + esc(firstChoseong(name)) + '</span>' +
+    '<span class="tile-title">' + esc(name) + '</span></span>';
+}
+/* 타일 한 장 (프로토타입과 동일):
+   썸네일 있음 — 이미지 가득 + 하단 3/4 검은 그라데이션 + 흰색 이름
+   썸네일 없음 — 46px 초성 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음) */
+function tileHtml(tile, extra) {
   var key = tile.thumb || '';
-  if (!key) return thumbPlaceholderHtml();
-  return '<img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" ' +
-    'onerror="this.outerHTML=\'<div class=&quot;thumb-ph&quot;>NO IMAGE</div>\'">';
+  var open = '<button type="button" class="tile" data-tile-id="' + tile.id + '"' + (extra || '') + '>';
+  if (key) {
+    return open +
+      '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
+      '<span class="tile-name">' + esc(tile.name) + '</span></button>';
+  }
+  return open +
+    '<span class="tile-media"><span class="tile-noimg">' +
+    '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
+    '<span class="tile-title">' + esc(tile.name) + '</span>' +
+    (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
+    '</span></span></button>';
 }
 
 function renderGrid() {
   var list = filteredTiles();
   var grid = $('tileGrid');
   var show = list.slice(0, state.shown);
-  grid.innerHTML = show.map(function (t) {
-    var sub = [t.grp, deriveSeries(t)].filter(Boolean).join(' · ');
-    return '<button type="button" class="tile" data-tile-id="' + t.id + '">' +
-      thumbHtml(t) +
-      '<span class="tile-body" style="display:block"><span class="tile-title">' + esc(t.name) + '</span>' +
-      (sub ? '<span class="tile-sub">' + esc(sub) + '</span>' : '') +
-      '</span></button>';
-  }).join('');
+  grid.innerHTML = show.map(function (t) { return tileHtml(t); }).join('');
   grid.querySelectorAll('.tile').forEach(function (el) {
     el.addEventListener('click', function () {
       var id = Number(el.dataset.tileId);
@@ -627,6 +666,28 @@ function selectTab(tabId, focusSearch) {
   renderAll();
 }
 
+/* 탭 추가 (프로토타입의 탭 줄 + 버튼과 동일). 새 탭은 오버레이에 저장되고
+   GitHub 저장 시 data/tiles-<id>.json(빈 배열)과 tabs.json으로 나간다. */
+function addTab(name) {
+  name = (name || '').trim();
+  if (!name) return;
+  var maxId = state.tabs.reduce(function (m, t) { return Math.max(m, t.id); }, 0);
+  var id = maxId + 1;
+  state.tabs.push({ id: id, name: name, tileCount: 0 });
+  state.tabOrder.push(id);
+  state.tiles[id] = [];
+  state.loadedTabs[id] = true;
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  state.overlay.newTabs = state.overlay.newTabs || [];
+  state.overlay.newTabs.push({ id: id, name: name });
+  state.overlay.changedTabs[String(id)] = [];
+  state.overlay.tabOrder = state.tabOrder.slice();
+  saveOverlay();
+  updateSaveBtn();
+  selectTab(id, true);
+  toast('탭을 추가했어요 (저장 대기 중)');
+}
+
 /* ---------- 전체 검색 ---------- */
 var globalCache = new Map();
 function runGlobalSearch() {
@@ -666,11 +727,7 @@ function renderGlobal() {
     (loadedCount < state.tabs.length ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : '');
   var show = state.globalResults.slice(0, state.globalShown);
   $('globalGrid').innerHTML = show.map(function (r) {
-    return '<button type="button" class="tile" data-tab-id="' + r.tab.id + '" data-tile-id="' + r.tile.id + '">' +
-      thumbHtml(r.tile) +
-      '<span class="tile-body" style="display:block"><span class="tile-title">' + esc(r.tile.name) + '</span>' +
-      '<span class="tile-sub">' + esc(r.tab.name) + (r.tile.grp ? ' · ' + esc(r.tile.grp) : '') + '</span>' +
-      '</span></button>';
+    return tileHtml(r.tile, ' data-tab-id="' + r.tab.id + '"');
   }).join('');
   $('globalGrid').querySelectorAll('.tile').forEach(function (el) {
     el.addEventListener('click', function () {
@@ -684,13 +741,18 @@ function renderGlobal() {
 
 /* ---------- 상세 모달 ---------- */
 /* 상세 보기: w_800 변환 */
-function setThumbInto(imgEl, phEl, tile) {
+/* 상세 모달 썸네일: 썸네일이 없으면 이미지 영역 자체가 없다 (프로토타입과 동일).
+   lazy + display:none 조합이면 로딩이 시작되지 않으므로 eager로 강제한다. */
+function setThumbInto(imgEl, wrapEl, tile) {
   var key = tile.thumb || '';
-  imgEl.classList.add('hidden'); phEl.classList.remove('hidden');
-  if (!key) return;
-  imgEl.onload = function () { imgEl.classList.remove('hidden'); phEl.classList.add('hidden'); };
-  imgEl.onerror = function () { imgEl.classList.add('hidden'); phEl.classList.remove('hidden'); };
+  if (!key) { wrapEl.classList.add('hidden'); return; }
+  wrapEl.classList.remove('hidden');
+  imgEl.classList.add('hidden');
+  imgEl.onload = function () { imgEl.classList.remove('hidden'); };
+  imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
+  imgEl.loading = 'eager';
   imgEl.src = cloudinaryUrl(key, 800);
+  if (imgEl.complete && imgEl.naturalWidth > 0) imgEl.classList.remove('hidden');
 }
 function openDetail(tile) {
   state.detailTile = tile;
@@ -705,7 +767,7 @@ function openDetail(tile) {
   $('detailUc').classList.toggle('hidden', !hasUc);
   $('detailUcLabel').classList.toggle('hidden', !hasUc);
   $('detailUc').value = tile.uc || '';
-  setThumbInto($('detailThumb'), $('detailThumbPh'), tile);
+  setThumbInto($('detailThumb'), $('detailThumbWrap'), tile);
   openModal('detailModal');
 }
 function openModal(id) { $(id).classList.remove('hidden'); }
@@ -1141,6 +1203,10 @@ function init() {
   $('tabMoreBtn').addEventListener('click', function () { state.shown += PAGE; renderGrid(); });
   $('globalMoreBtn').addEventListener('click', function () { state.globalShown += PAGE; renderGlobal(); });
   $('addTileBtn').addEventListener('click', function () { openEdit(null); });
+  $('addTabBtn').addEventListener('click', function () {
+    var name = window.prompt('새 탭 이름');
+    if (name) addTab(name);
+  });
   $('copyPromptBtn').addEventListener('click', function () { copyText($('detailPrompt').value, '프롬프트를 복사했어요'); });
   $('copyUcBtn').addEventListener('click', function () { copyText($('detailUc').value, '네거티브를 복사했어요'); });
   $('editTileBtn').addEventListener('click', function () { if (state.detailTile) openEdit(state.detailTile); });
@@ -1183,6 +1249,7 @@ function init() {
   // 상세 이미지 클릭 → 라이트박스 (w_1600)
   $('detailThumb').addEventListener('click', function () {
     if (!state.detailTile || !state.detailTile.thumb) return;
+    $('lightboxImg').loading = 'eager';
     $('lightboxImg').src = cloudinaryUrl(state.detailTile.thumb, 1600);
     openModal('lightboxModal');
   });

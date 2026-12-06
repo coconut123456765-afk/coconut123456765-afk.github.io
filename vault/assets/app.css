@@ -1,8 +1,9 @@
-/* Vault:Don — 바닐라 CSS, 외부 의존 없음 */
+/* Vault:Don — 바닐라 CSS, 외부 의존 없음. 프로토타입(bolteu-sibeom) 도안과 동일하게. */
 * { box-sizing: border-box; }
 :root {
   --brass: #d9a514;
   --hazard: #f5c518;
+  --font-display: 'Black Han Sans', 'Noto Sans KR', system-ui, sans-serif;
 }
 html[data-theme="dark"] {
   --bg: #0e0f12;
@@ -11,7 +12,7 @@ html[data-theme="dark"] {
   --brass: #d9a514;
   --hazard: #f5c518;
   --text: #ede8da;
-  --muted: #a9a294;
+  --muted: #9aa0a8;
   --plate1: #252831;
   --plate2: #1b1e24;
   --plate3: #16181e;
@@ -20,6 +21,10 @@ html[data-theme="dark"] {
   --shadow: rgba(0,0,0,.55);
   --chip-bg: #1e2128;
   --danger: #c0392b;
+  --edge-hi: rgba(255,255,255,.08);
+  --edge-lo: rgba(0,0,0,.4);
+  --rivet-hi: rgba(255,255,255,.28);
+  --rivet-lo: rgba(0,0,0,.45);
 }
 html[data-theme="light"] {
   --bg: #f5efdf;
@@ -37,13 +42,17 @@ html[data-theme="light"] {
   --shadow: rgba(60,45,10,.25);
   --chip-bg: #e9e1ca;
   --danger: #a93226;
+  --edge-hi: rgba(255,255,255,.6);
+  --edge-lo: rgba(90,70,20,.18);
+  --rivet-hi: rgba(255,255,255,.9);
+  --rivet-lo: rgba(90,70,20,.5);
 }
 html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
   min-height: 100vh;
 }
@@ -52,36 +61,43 @@ input, textarea { font: inherit; color: var(--text); background: var(--input-bg)
 input:focus, textarea:focus { outline: 2px solid var(--brass); outline-offset: 0; }
 .hidden { display: none !important; }
 
-/* 헤더 — 강철판 + 리벳 */
+/* 헤더 — flat 강철판 + 하단 황동 띠 + 해저드 (프로토타입과 동일) */
 .topbar {
   position: sticky; top: 0; z-index: 50;
-  background:
-    radial-gradient(circle 3px at 12px 12px, rgba(255,255,255,.28) 1.5px, rgba(0,0,0,.45) 2.5px, transparent 3.5px),
-    radial-gradient(circle 3px at calc(100% - 12px) 12px, rgba(255,255,255,.28) 1.5px, rgba(0,0,0,.45) 2.5px, transparent 3.5px),
-    linear-gradient(180deg, var(--plate1), var(--plate2) 55%, var(--plate3));
-  background-color: var(--header);
-  border-bottom: 2px solid var(--border);
-  padding: 10px 14px 0;
+  background: var(--header);
+  border-bottom: 4px solid var(--brass);
+  padding: 12px 14px 0;
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
 }
-html[data-theme="light"] .topbar {
-  background:
-    radial-gradient(circle 3px at 12px 12px, rgba(255,255,255,.9) 1.5px, rgba(90,70,20,.5) 2.5px, transparent 3.5px),
-    radial-gradient(circle 3px at calc(100% - 12px) 12px, rgba(255,255,255,.9) 1.5px, rgba(90,70,20,.5) 2.5px, transparent 3.5px),
-    linear-gradient(180deg, var(--plate1), var(--plate2) 55%, var(--plate3));
+.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.brand-dial {
+  width: 46px; height: 46px; flex: 0 0 auto; border-radius: 50%;
+  border: 2px solid var(--brass);
+  position: relative;
+  animation: dial-spin 46s linear infinite;
 }
-.brand { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.brand-mark { color: var(--brass); font-size: 18px; }
-.brand-name { font-size: 20px; font-weight: 800; letter-spacing: .02em; }
+.brand-dial::before {
+  content: ""; position: absolute; top: 3px; left: 50%; width: 6px; height: 6px;
+  margin-left: -3px; border-radius: 50%; background: var(--brass);
+}
+.brand-dial::after {
+  content: ""; position: absolute; inset: 8px; border-radius: 50%;
+  border: 1px solid var(--border);
+}
+@keyframes dial-spin { to { transform: rotate(360deg); } }
+.brand-name { font-family: var(--font-display); font-size: 26px; font-weight: 400; letter-spacing: .02em; }
 .brand-sub { color: var(--muted); font-size: 13px; }
 .global-search { flex: 1 1 280px; display: flex; align-items: center; gap: 8px; min-width: 200px; }
 .global-search input { flex: 1; }
 .preload-state { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .top-actions { display: flex; gap: 8px; margin-left: auto; }
 .hazard {
-  flex-basis: 100%; height: 6px; margin: 2px -14px 0;
-  background: repeating-linear-gradient(-45deg, var(--hazard) 0 12px, #141414 12px 24px);
+  flex-basis: 100%; height: 8px; margin: 2px -14px 0;
+  background: repeating-linear-gradient(-45deg, var(--hazard) 0 12px, #101114 12px 24px);
   opacity: .9;
+}
+html[data-theme="light"] .hazard {
+  background: repeating-linear-gradient(-45deg, var(--hazard) 0 12px, #141414 12px 24px);
 }
 
 /* 버튼 */
@@ -90,34 +106,42 @@ html[data-theme="light"] .topbar {
 .btn-brass { background: var(--brass); border-color: var(--brass); color: #16130a; font-weight: 700; }
 html[data-theme="dark"] .btn-brass { color: #16130a; }
 .btn-ghost { background: transparent; }
-.btn-plate { background: linear-gradient(180deg, var(--plate1), var(--plate3)); }
+.btn-plate { background: linear-gradient(160deg, var(--plate1), var(--plate2) 55%, var(--plate3)); }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .save-count { font-weight: 800; }
 
-/* 탭 줄 */
-.tabbar { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; }
+/* 탭 줄 — 앞 7개만 노출, 나머지는 더보기 (RAIL_TAB_COUNT=7, 프로토타입과 동일) */
+.tabbar { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 0 0; }
 .tab-strip {
-  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
   flex: 1 1 auto; min-width: 0; padding-bottom: 10px;
   scroll-behavior: smooth;
 }
+.tab-strip::-webkit-scrollbar { display: none; }
 .tab-strip.dragging { scroll-behavior: auto; }
 .tab {
-  flex: 0 0 auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px 8px 0 0;
-  background: linear-gradient(180deg, var(--plate1), var(--plate3));
+  flex: 0 0 auto; padding: 12px 20px; border: 1px solid var(--border); border-radius: 8px 8px 0 0;
+  background: linear-gradient(160deg, var(--plate1), var(--plate2) 55%, var(--plate3));
   color: var(--text); white-space: nowrap; user-select: none; -webkit-user-select: none;
   touch-action: pan-x;
+  font-family: var(--font-display); font-size: 22px; font-weight: 400;
 }
 .tab[aria-selected="true"] { border-bottom: 3px solid var(--brass); color: var(--brass); font-weight: 700; }
-.tab .tab-count { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.tab .tab-count { font-size: 12px; color: var(--muted); margin-left: 4px; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; }
 .tab.drag-src { opacity: .4; }
 .tab.drop-before { box-shadow: -3px 0 0 var(--brass); }
 .tab.drop-after { box-shadow: 3px 0 0 var(--brass); }
 .reorder-on .tab { cursor: grab; border-style: dashed; }
 .reorder-on .tab:active { cursor: grabbing; }
+.tab-add {
+  flex: 0 0 auto; padding: 12px 16px; border: 1px dashed var(--border); border-radius: 8px 8px 0 0;
+  background: transparent; color: var(--muted); white-space: nowrap;
+  font-family: var(--font-display); font-size: 22px; font-weight: 400;
+}
+.tab-add:hover { border-color: var(--brass); color: var(--brass); }
 .tabbar-side { display: flex; gap: 8px; flex: 0 0 auto; padding-bottom: 10px; }
 .more-menu {
-  position: absolute; right: 14px; top: calc(100% - 4px); z-index: 60;
+  position: absolute; right: 0; top: calc(100% - 4px); z-index: 60;
   min-width: 220px; max-height: 60vh; overflow-y: auto;
   background: var(--plate-solid); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 10px 30px var(--shadow); padding: 6px;
@@ -131,7 +155,7 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .more-menu .tab-count { color: var(--muted); font-size: 12px; }
 
 /* 툴바 · 칩 */
-.toolbar { padding: 12px 14px 0; }
+.toolbar { padding: 12px 0 0; }
 .toolbar-row { display: flex; gap: 8px; }
 .toolbar-row input { flex: 1; }
 .chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: thin; }
@@ -145,64 +169,102 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .chip-sep { flex: 0 0 auto; align-self: center; color: var(--muted); font-size: 12px; }
 .status-line { color: var(--muted); font-size: 13px; padding: 4px 0 0; min-height: 20px; }
 
-/* 타일 그리드 */
-main { max-width: 1400px; margin: 0 auto; }
-.section-title { font-size: 17px; padding: 0 14px; }
+/* 타일 격자 — 2/3/4열, 프로토타입과 동일 */
+main { max-width: 1152px; margin: 0 auto; padding: 0 16px; }
+.section-title { font-family: var(--font-display); font-size: 17px; padding: 0; font-weight: 400; }
 .tile-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 12px; padding: 12px 14px;
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  gap: 12px; padding: 12px 0;
 }
+@media (min-width: 640px) {
+  .tile-grid { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 1024px) {
+  .tile-grid { grid-template-columns: repeat(4, 1fr); }
+}
+/* 타일 — 강철판(.plate): 160deg 3단 그라데이션 + 가장자리 빛/그림자 + 상단 황동 띠 10px + 4모서리 리벳 7px */
 .tile {
+  position: relative; aspect-ratio: 1 / 1;
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: pointer;
-  background: linear-gradient(180deg, var(--plate1), var(--plate2) 55%, var(--plate3));
-  box-shadow: 0 2px 8px var(--shadow);
+  background: linear-gradient(160deg, var(--plate1), var(--plate2), var(--plate3));
+  box-shadow: 0 2px 8px var(--shadow), inset 0 1px 0 var(--edge-hi), inset 0 -1px 0 var(--edge-lo);
   text-align: left; padding: 0; color: var(--text);
 }
 .tile:hover { border-color: var(--brass); }
-.tile-thumb { aspect-ratio: 1 / 1; width: 100%; object-fit: cover; display: block; background: var(--plate3); }
-.thumb-ph {
-  aspect-ratio: 1 / 1; width: 100%; display: flex; align-items: center; justify-content: center;
+.tile::before {
+  content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
   background:
-    repeating-linear-gradient(-45deg, transparent 0 14px, rgba(217,165,20,.12) 14px 28px),
-    var(--plate3);
-  color: var(--muted); font-size: 12px; letter-spacing: .08em;
+    radial-gradient(circle 3.5px at 10px 10px, var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at calc(100% - 10px) 10px, var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at 10px calc(100% - 10px), var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at calc(100% - 10px) calc(100% - 10px), var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px);
 }
-.tile-body { padding: 8px 10px 10px; }
+.tile::after {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 10px; z-index: 2; pointer-events: none;
+  background: var(--brass);
+}
+.tile-media { position: absolute; inset: 0; z-index: 0; }
+.tile-thumb { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--plate3); }
+/* 썸네일 있음: 이미지 가득 + 하단 3/4 검은 그라데이션 + 흰색 이름 */
+.tile-name {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 75%; z-index: 1;
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.85));
+  display: flex; align-items: flex-end; padding: 14px;
+  color: #fff; font-family: var(--font-display); font-size: 18px; font-weight: 400; line-height: 1.3;
+  pointer-events: none;
+}
+/* 썸네일 없음: 46px 초성 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음) */
+.tile-noimg {
+  width: 100%; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center;
+}
+.tile-cho { font-family: var(--font-display); font-size: 46px; line-height: 1; color: var(--brass); }
 .tile-title {
-  font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0;
+  font-family: var(--font-display); font-size: 18px; line-height: 1.3; font-weight: 400; margin: 0;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.tile-sub { font-size: 12px; color: var(--muted); margin: 4px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.more-wrap { text-align: center; padding: 8px 14px 28px; }
-.empty-state { text-align: center; color: var(--muted); padding: 40px 14px; }
+.tile-prompt {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; line-height: 1.4;
+  color: var(--muted); word-break: break-all;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.more-wrap { text-align: center; padding: 8px 0 28px; }
+.empty-state { text-align: center; color: var(--muted); padding: 40px 0; }
 
-/* 모달 */
+/* 모달 — .plate 카드, max-w 512px, max-h 88vh, p 20px, 리벳 4개 */
 .modal {
   position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-start; justify-content: center;
   background: rgba(0,0,0,.6); padding: 24px 12px; overflow-y: auto;
 }
 .modal-card {
-  position: relative; width: 100%; max-width: 640px;
-  background: linear-gradient(180deg, var(--plate1), var(--plate2) 60%, var(--plate3));
+  position: relative; width: 100%; max-width: 512px; max-height: 88vh; overflow-y: auto;
+  background: linear-gradient(160deg, var(--plate1), var(--plate2), var(--plate3));
   border: 1px solid var(--border); border-radius: 12px; padding: 20px;
-  box-shadow: 0 16px 40px var(--shadow);
+  box-shadow: 0 16px 40px var(--shadow), inset 0 1px 0 var(--edge-hi), inset 0 -1px 0 var(--edge-lo);
 }
-.modal-close { position: absolute; top: 10px; right: 10px; background: transparent; border: 0; color: var(--muted); font-size: 18px; padding: 6px 10px; }
-.modal-title { margin: 0 0 12px; font-size: 19px; }
+.modal-card::before {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(circle 3.5px at 10px 10px, var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at calc(100% - 10px) 10px, var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at 10px calc(100% - 10px), var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px),
+    radial-gradient(circle 3.5px at calc(100% - 10px) calc(100% - 10px), var(--rivet-hi) 1.5px, var(--rivet-lo) 2.5px, transparent 3.5px);
+}
+.modal-close { position: absolute; top: 10px; right: 10px; z-index: 2; background: transparent; border: 0; color: var(--muted); font-size: 18px; padding: 6px 10px; }
+.modal-title { margin: 0 0 12px; font-family: var(--font-display); font-size: 24px; font-weight: 400; }
 .modal-sub { font-size: 15px; margin: 12px 0 4px; }
 .field-label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .hint { font-size: 13px; color: var(--muted); }
 .sep { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .detail-thumb-wrap { margin-bottom: 10px; }
-.detail-thumb { width: 100%; max-width: 320px; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); display: block; cursor: zoom-in; }
+.detail-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); display: block; cursor: zoom-in; }
 .thumb-preview { width: 100%; max-width: 200px; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); display: block; margin-top: 8px; }
 /* 라이트박스 */
 .lightbox { align-items: center; justify-content: center; background: rgba(0,0,0,.85); }
 .lightbox-img { max-width: 94vw; max-height: 90vh; width: auto; height: auto; border-radius: 8px; border: 1px solid var(--border); }
 .lightbox-close { position: fixed; top: 14px; right: 16px; z-index: 101; font-size: 22px; }
-.detail-thumb-ph { max-width: 320px; }
-.detail-name { font-size: 20px; margin: 0 0 8px; }
+.detail-name { font-family: var(--font-display); font-size: 24px; font-weight: 400; margin: 0 0 8px; }
 .detail-meta { margin: 0 0 6px; }
 .detail-meta div { display: flex; gap: 8px; padding: 3px 0; font-size: 14px; }
 .detail-meta dt { color: var(--muted); flex: 0 0 64px; }
@@ -221,12 +283,13 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
 /* 반응형 */
 @media (max-width: 640px) {
   .topbar { padding: 8px 10px 0; gap: 8px; }
-  .brand-name { font-size: 17px; }
+  .brand-name { font-size: 20px; }
+  .brand-dial { width: 36px; height: 36px; }
+  .tab { font-size: 18px; padding: 10px 14px; }
+  .tab-add { font-size: 18px; padding: 10px 12px; }
   .top-actions { margin-left: 0; }
   .top-actions .btn { padding: 6px 9px; font-size: 13px; }
-  .tabbar, .toolbar { padding-left: 10px; padding-right: 10px; }
-  .tile-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 10px; }
-  .tile-title { font-size: 16px; }
+  .tile-grid { gap: 8px; padding: 10px 0; }
   .modal { padding: 12px 8px; }
   .modal-card { padding: 16px 14px; }
   .global-search { flex-basis: 100%; order: 3; }
