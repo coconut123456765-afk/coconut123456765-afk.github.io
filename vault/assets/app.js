@@ -1951,8 +1951,26 @@ function guideSavePreset(){
     toast("저장됨");
   }catch(e){ toast("저장 실패"); }
 }
+/* 원래대로 — 브라우저 confirm()은 자동화 환경에서 자동 취소돼 무반응으로 보이는 문제가 있어, 버튼 자체를 두 번 눌러 확인하는 방식으로 바꿈 */
+var guideResetArmed = false;
+var guideResetTimer = null;
 function guideResetPreset(){
-  if(!confirm("기본 7개 프레이밍으로 되돌릴까요? 저장된 내 프리셋이 지워집니다.")) return;
+  var btn = $('guideResetBtn');
+  if(!guideResetArmed){
+    guideResetArmed = true;
+    if(btn){ btn.textContent = "정말 되돌릴까요?"; btn.classList.remove("btn-ghost"); btn.classList.add("btn-danger"); }
+    toast("한 번 더 누르면 기본 7개로 되돌립니다");
+    clearTimeout(guideResetTimer);
+    guideResetTimer = setTimeout(function(){
+      guideResetArmed = false;
+      var b = $('guideResetBtn');
+      if(b){ b.textContent = "원래대로"; b.classList.add("btn-ghost"); b.classList.remove("btn-danger"); }
+    }, 4000);
+    return;
+  }
+  clearTimeout(guideResetTimer);
+  guideResetArmed = false;
+  if(btn){ btn.textContent = "원래대로"; btn.classList.add("btn-ghost"); btn.classList.remove("btn-danger"); }
   try{ localStorage.removeItem(GUIDE_LS_KEY); }catch(e){}
   guideShots = guideClone(GUIDE_DEFAULT_SHOTS);
   guideDirty = false;
@@ -2015,6 +2033,12 @@ function guideUpdateToolbar(){
 }
 function guideSetEditMode(m){
   guideEditMode = m;
+  if(!m && guideResetArmed){
+    guideResetArmed = false;
+    clearTimeout(guideResetTimer);
+    var b = $('guideResetBtn');
+    if(b){ b.textContent = "원래대로"; b.classList.add("btn-ghost"); b.classList.remove("btn-danger"); }
+  }
   guideRenderAll();
 }
 
