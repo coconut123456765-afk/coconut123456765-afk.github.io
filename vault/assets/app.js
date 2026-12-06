@@ -80,6 +80,9 @@ var state = {
 };
 
 var $ = function (id) { return document.getElementById(id); };
+// '+ 탭 추가' 버튼 노드 참조 — renderTabs가 strip을 innerHTML로 비울 때
+// 버튼이 떨어지므로 참조를 들고 매 렌더링마다 레일 안에 다시 붙인다.
+var addTabBtnEl = null;
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -443,7 +446,7 @@ function preloadAll() {
   function tick() {
     done++;
     $('preloadState').textContent = done >= ids.length
-      ? '전체 데이터 준비 완료'
+      ? '전체 데이터 준비 완료 (' + done + '/' + ids.length + ')'
       : '전체 데이터 ' + done + '/' + ids.length + '개 탭 준비됨';
     if (state.globalQuery) runGlobalSearch();
   }
@@ -495,6 +498,9 @@ function renderTabs() {
     b.addEventListener('click', function () { if (!state._dragged) selectTab(tab.id, true); });
     strip.appendChild(b);
   });
+  // '+ 탭 추가' 버튼은 레일 안, 마지막 탭 뒤에 둔다 (프로토타입 구조).
+  // 그래야 탭 줄 밖 고정 버튼이 레일을 좁혀 7번째 탭을 가리는 일이 없다.
+  if (addTabBtnEl) strip.appendChild(addTabBtnEl);
   renderMoreMenu();
   var active = strip.querySelector('[data-tab-id="' + state.activeTabId + '"]');
   if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -564,7 +570,9 @@ function tileThumbError(img) {
 }
 /* 타일 한 장 (프로토타입과 동일):
    썸네일 있음 — 이미지 가득 + 하단 3/4 검은 그라데이션 + 흰색 이름
-   썸네일 없음 — 46px 초성 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음) */
+   썸네일 없음 — 46px 큰 글자 + 이름 18px + 프롬프트 mono 11px 미리보기 (NO IMAGE 문구 없음)
+   최애 탭(19)만 예외: 프로토타입과 동일하게 그룹 칩 + 그룹 첫 글자(최/장/단)를 쓴다.
+   다른 탭은 이름 초성 규칙을 유지한다 (프로토타입 증거가 최애 타일에만 있음). */
 function tileHtml(tile, extra) {
   var key = tile.thumb || '';
   var open = '<button type="button" class="tile" data-tile-id="' + tile.id + '"' + (extra || '') + '>';
@@ -572,6 +580,15 @@ function tileHtml(tile, extra) {
     return open +
       '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span></button>';
+  }
+  if (tile.tabId === 19) {
+    return open +
+      '<span class="tile-media"><span class="tile-noimg">' +
+      (tile.grp ? '<span class="tile-grp">' + esc(tile.grp) + '</span>' : '') +
+      '<span class="tile-cho">' + esc((tile.grp || '').charAt(0) || firstChoseong(tile.name)) + '</span>' +
+      '<span class="tile-title">' + esc(tile.name) + '</span>' +
+      (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
+      '</span></span></button>';
   }
   return open +
     '<span class="tile-media"><span class="tile-noimg">' +
@@ -742,17 +759,28 @@ function renderGlobal() {
 /* ---------- 상세 모달 ---------- */
 /* 상세 보기: w_800 변환 */
 /* 상세 모달 썸네일: 썸네일이 없으면 이미지 영역 자체가 없다 (프로토타입과 동일).
-   lazy + display:none 조합이면 로딩이 시작되지 않으므로 eager로 강제한다. */
+   교착 주의: img에 hidden(display:none)을 건 채로 src를 걸고 onload를 기다리면,
+   렌더링되지 않은 img는 로딩이 시작되지 않아 onload가 오지 않고 영원히 안 보인다
+   (이전 eager 수정이 라이브에서 안 먹힌 원인).
+   그래서 (1) 보이는 img는 즉시 hidden을 벗겨 렌더링되게 하고 src를 걸고,
+   (2) detached Image로도 미리 로딩해 어느 경로로든 뜨게 한다.
+   둘 중 어느 쪽이 먼저 와도 이미지가 보인다. 실패하면 영역을 숨긴다. */
 function setThumbInto(imgEl, wrapEl, tile) {
   var key = tile.thumb || '';
   if (!key) { wrapEl.classList.add('hidden'); return; }
   wrapEl.classList.remove('hidden');
-  imgEl.classList.add('hidden');
-  imgEl.onload = function () { imgEl.classList.remove('hidden'); };
+  var url = cloudinaryUrl(key, 800);
   imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
-  imgEl.loading = 'eager';
-  imgEl.src = cloudinaryUrl(key, 800);
-  if (imgEl.complete && imgEl.naturalWidth > 0) imgEl.classList.remove('hidden');
+  imgEl.classList.remove('hidden');
+  imgEl.src = url;
+  var pre = new Image();
+  pre.onload = function () {
+    // 보이는 img가 아직 빈 상태면(이전 로딩 실패 등) src를 다시 걸어 재시도한다.
+    if (!imgEl.naturalWidth) { imgEl.removeAttribute('src'); imgEl.src = url; }
+    imgEl.classList.remove('hidden');
+  };
+  pre.onerror = function () { wrapEl.classList.add('hidden'); };
+  pre.src = url;
 }
 function openDetail(tile) {
   state.detailTile = tile;
@@ -1132,6 +1160,7 @@ function applyTheme(theme) {
 
 /* ---------- 초기화 ---------- */
 function init() {
+  addTabBtnEl = $('addTabBtn');
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
   applyTheme(theme === 'light' ? 'light' : 'dark');
 
