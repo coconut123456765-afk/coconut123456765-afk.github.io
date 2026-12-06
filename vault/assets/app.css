@@ -141,7 +141,7 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
    헤더 아래에 고정된다 (스크롤해도 탭 줄이 헤더 뒤로 반쯤 잘려 지나가지 않음). */
 .tabbar { position: sticky; top: var(--tabbar-top, 90px); z-index: 40; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 12px 0 0; }
 .tab-strip {
-  display: flex; gap: 8px; overflow-x: auto; scrollbar-color: var(--brass) var(--plate3);
+  display: flex; gap: 8px; overflow-x: auto;
   flex: 1 1 auto; min-width: 0; padding-bottom: 10px;
   scroll-behavior: smooth;
 }
@@ -152,7 +152,8 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
    UA 기본 테두리가 손잡이를 안쪽으로 줄이는 것을 막는다.
    측정값 15px 트랙은 padding-bottom(칩 줄 4px·탭 줄 10px) + 스크롤바 10px를
    어두운 색이라 한 덩어리로 본 것으로, 트랙 자체는 10px이다.
-   scrollbar-width: thin은 빼 둠 — 크롬에서 금색 손잡이를 6px 얇은 크기로 묶어 버려서 높이 10px 규칙이 손잡이에 안 먹힘. 파이어폭스 색상은 scrollbar-color로 유지 */
+   scrollbar-width: thin은 빼 둠 — 크롬에서 금색 손잡이를 6px 얇은 크기로 묶어 버려서 높이 10px 규칙이 손잡이에 안 먹힘.
+   scrollbar-color도 빼 둠 — 크롬은 scrollbar-color가 있으면 표준 렌더링을 우선하고 ::-webkit-scrollbar 규칙을 무시함 (15px 트랙·9px 둥근 손잡이·양끝 화살표로 나옴). 파이어폭스는 기본 스크롤바로 나옴 */
 .tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 10px; }
 .tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 0; }
 .tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 0; border: 0; }
@@ -216,7 +217,7 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .toolbar { padding: 12px 0 0; }
 .toolbar-row { display: flex; gap: 8px; }
 .toolbar-row input { flex: 1; }
-.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; scrollbar-color: var(--brass) var(--plate3); }
+.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 4px; }
 .chip-row:empty { display: none; }
 .chip {
   flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
