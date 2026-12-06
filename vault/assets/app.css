@@ -223,7 +223,8 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .chip-sep { flex: 0 0 auto; align-self: center; color: var(--muted); font-size: 12px; }
 .status-line { color: var(--muted); font-size: 13px; padding: 4px 0 0; min-height: 20px; }
 
-/* 타일 격자 — 2/3/4열, 프로토타입과 동일 (본문 너비도 프로토타입과 동일하게 1440px) */
+/* 타일 격자 — 보통 2/3/5열 (본문 너비도 프로토타입과 동일하게 1440px).
+   1024px 이상 보통 5열은 Don 지시(2026-12-06: 4개는 너무 커서 5개로) — 프로토타입 4열과 의도적으로 다름, 되돌리지 말 것 */
 main { max-width: 1440px; margin: 0 auto; padding: 0 16px; }
 .section-title { font-family: var(--font-display); font-size: 17px; padding: 0; font-weight: 400; }
 .tile-grid {
@@ -234,7 +235,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 0 16px; }
   .tile-grid { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 1024px) {
-  .tile-grid { grid-template-columns: repeat(4, 1fr); }
+  .tile-grid { grid-template-columns: repeat(5, 1fr); }
 }
 /* 타일 크기 — 설정에서 변경, localStorage 저장, 탭 격자·전체 검색 격자 공통 */
 html[data-tilesize="small"] .tile-grid { grid-template-columns: repeat(3, 1fr); }
