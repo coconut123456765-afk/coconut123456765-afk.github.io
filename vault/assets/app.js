@@ -753,15 +753,12 @@ function updateHeaderCounts() {
   if (fc) fc.textContent = text;
 }
 
-/* 검색 안내 문구: 좁은 화면에서는 짧게 쓴다 (긴 문구가 잘려 보임).
+/* 검색 안내 문구: 프로토타입과 같은 짧은 문구로 고정한다 (긴 문구는 사족).
    matchMedia 변경(회전·창 크기 변경)에도 따라간다. */
 var _narrowMQ = (window.matchMedia) ? window.matchMedia('(max-width: 640px)') : null;
 function applySearchPlaceholders() {
-  var narrow = _narrowMQ ? _narrowMQ.matches : window.innerWidth <= 640;
-  $('globalSearch').placeholder = narrow ? '전체 검색'
-    : '전체 검색 — ' + state.tabs.length + '개 탭 전체에서 찾기';
-  $('tabSearch').placeholder = narrow ? '이 탭에서 검색'
-    : '이 탭에서 검색 (이름 · 프롬프트 · 키워드 · 설명 · 시리즈)';
+  $('globalSearch').placeholder = '전체 탭에서 검색';
+  $('tabSearch').placeholder = '이름·태그 검색';
 }
 
 /* 탭 정보 행: '01번 탭 — {이름} · 타일 {n}개' (프로토타입과 동일) */
@@ -952,6 +949,7 @@ function openDetail(tile) {
   $('detailSeries').textContent = deriveSeries(tile) || tile.series || '—';
   $('detailKeyword').textContent = tile.keyword || '—';
   $('detailDesc').textContent = tile.description || '—';
+  $('detailPost').textContent = tile.postCount ? tile.postCount.toLocaleString() + '개' : '—';
   $('detailPrompt').value = tile.prompt || '';
   var hasUc = !!(tile.uc && tile.uc.trim());
   $('copyUcBtn').classList.toggle('hidden', !hasUc);
@@ -1362,7 +1360,7 @@ function applyTheme(theme) {
    html data-tilesize로 CSS만 바꾸므로 탭 격자·전체 검색 격자 모두에 바로 적용되고,
    localStorage에 저장돼 다시 열어도 유지된다. */
 function applyTileSize(size) {
-  if (size !== 'small' && size !== 'medium' && size !== 'large') size = 'medium';
+  if (size !== 'small' && size !== 'medium' && size !== 'large') size = 'small';
   document.documentElement.setAttribute('data-tilesize', size);
   try { localStorage.setItem(TILESIZE_KEY, size); } catch (e) {}
   ['small', 'medium', 'large'].forEach(function (s) {
@@ -1381,7 +1379,7 @@ function init() {
   addTabBtnEl = $('addTabBtn');
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
   applyTheme(theme === 'light' ? 'light' : 'dark');
-  try { applyTileSize(localStorage.getItem(TILESIZE_KEY) || 'medium'); } catch (e) { applyTileSize('medium'); }
+  try { applyTileSize(localStorage.getItem(TILESIZE_KEY) || 'small'); } catch (e) { applyTileSize('small'); }
   updateTabbarTop();
   window.addEventListener('resize', updateTabbarTop);
   window.addEventListener('load', updateTabbarTop);
