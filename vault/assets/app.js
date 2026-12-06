@@ -1635,7 +1635,10 @@ function init() {
     var file = $('fThumbFile').files[0];
     if (!file) return;
     var tileId = state.editing && state.editing.id != null ? state.editing.id : 'new-' + Date.now();
-    var key = 'thumb-' + state.activeTabId + '-' + tileId;
+    /* 수동 업로드는 고유 키를 쓴다. Cloudinary Unsigned 프리셋은 같은 public_id를
+       덮어쓰지 않고 성공처럼 응답만 해서, 자동 생성 썸네일과 같은 키를 쓰면 옛 이미지가
+       그대로 남는다. 타임스탬프를 붙여 충돌을 피한다. */
+    var key = 'thumb-' + state.activeTabId + '-' + tileId + '-m' + Date.now();
     $('thumbInfo').textContent = '처리 중… (384×384 JPEG q85로 줄이는 중)';
     $('thumbRetryBtn').classList.add('hidden');
     processThumb(file, key).then(function (r) {
