@@ -458,6 +458,7 @@ function preloadAll() {
     $('preloadState').textContent = done >= ids.length
       ? '전체 데이터 준비 완료 (' + done + '/' + ids.length + ')'
       : '전체 데이터 ' + done + '/' + ids.length + '개 탭 준비됨';
+    updateTabbarTop();
     if (state.globalQuery) runGlobalSearch();
   }
   var queue = ids.filter(function (id) { return !state.loadedTabs[id]; });
@@ -748,9 +749,20 @@ function updateHeaderCounts() {
   state.tabs.forEach(function (t) { total += tileCountOf(t); });
   var text = state.tabs.length ? ('탭 ' + state.tabs.length + '개 · 타일 ' + total.toLocaleString('ko-KR') + '개') : '';
   $('headerCounts').textContent = text;
-  $('globalSearch').placeholder = '전체 검색 — ' + state.tabs.length + '개 탭 전체에서 찾기';
+  applySearchPlaceholders();
   var fc = $('footerCounts');
   if (fc) fc.textContent = text;
+}
+
+/* 검색 안내 문구: 좁은 화면에서는 짧게 쓴다 (긴 문구가 잘려 보임).
+   matchMedia 변경(회전·창 크기 변경)에도 따라간다. */
+var _narrowMQ = (window.matchMedia) ? window.matchMedia('(max-width: 640px)') : null;
+function applySearchPlaceholders() {
+  var narrow = _narrowMQ ? _narrowMQ.matches : window.innerWidth <= 640;
+  $('globalSearch').placeholder = narrow ? '전체 검색'
+    : '전체 검색 — ' + state.tabs.length + '개 탭 전체에서 찾기';
+  $('tabSearch').placeholder = narrow ? '이 탭에서 검색'
+    : '이 탭에서 검색 (이름 · 프롬프트 · 키워드 · 설명 · 시리즈)';
 }
 
 /* 탭 정보 행: '01번 탭 — {이름} · 타일 {n}개' (프로토타입과 동일) */
@@ -1371,6 +1383,14 @@ function init() {
   window.addEventListener('resize', updateTabbarTop);
   window.addEventListener('load', updateTabbarTop);
   setTimeout(updateTabbarTop, 600);
+  /* 헤더 높이가 바뀌면(폰트 로드·상태 문구 변경·저장 버튼 표시 등) 탭 줄 고정 위치도 다시 잰다.
+     안 그러면 헤더와 탭 줄 사이에 틈이 생겨 스크롤되는 타일이 그 틈으로 비쳐 보일 수 있다. */
+  if ('ResizeObserver' in window) {
+    try { new ResizeObserver(updateTabbarTop).observe(document.querySelector('.topbar')); } catch (e) {}
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(updateTabbarTop);
+  if (_narrowMQ && _narrowMQ.addEventListener) _narrowMQ.addEventListener('change', applySearchPlaceholders);
+  applySearchPlaceholders();
   $('statusLine').textContent = '금고 여는 중…';
 
   $('themeBtn').addEventListener('click', function () {
