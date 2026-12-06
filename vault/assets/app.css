@@ -145,8 +145,8 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
   flex: 1 1 auto; min-width: 0; padding-bottom: 10px;
   scroll-behavior: smooth;
 }
-/* 가로 스크롤바 — 얇은 다크 트랙 + 황동 손잡이, 모서리 3px (탭 줄·칩 줄 공통) */
-.tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 6px; }
+/* 가로 스크롤바 — 다크 트랙 + 황동 손잡이, 높이 10px, 모서리 3px (탭 줄·칩 줄 공통) */
+.tab-strip::-webkit-scrollbar, .chip-row::-webkit-scrollbar { height: 10px; }
 .tab-strip::-webkit-scrollbar-track, .chip-row::-webkit-scrollbar-track { background: var(--plate3); border-radius: 3px; }
 .tab-strip::-webkit-scrollbar-thumb, .chip-row::-webkit-scrollbar-thumb { background: var(--brass); border-radius: 3px; }
 .tab-strip.dragging { scroll-behavior: auto; }
