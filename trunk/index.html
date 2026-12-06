@@ -193,8 +193,10 @@
 <div class="theme-tabs" id="outfitSubTabs" style="display:none">
 <span class="filter-label">옷</span>
 <button class="theme-tab active" data-sub="all" onclick="toggleOutfitSub('all')">전체</button>
+<button class="theme-tab" data-sub="uniform" onclick="toggleOutfitSub('uniform')">유니폼</button>
 <button class="theme-tab" data-sub="casual" onclick="toggleOutfitSub('casual')">사복</button>
 <button class="theme-tab" data-sub="random" onclick="toggleOutfitSub('random')">랜덤존</button>
+<button class="theme-tab" data-sub="fantasy" onclick="toggleOutfitSub('fantasy')">판타지</button>
 </div>
 <div class="theme-tabs" id="tagTabs" style="display:none">
 <span class="filter-label">태그</span>
@@ -365,8 +367,11 @@ window.toggleOutfitSub = function(sub){
   });
   render();
 };
+const UNIFORM_TAGS = ['uniform','maid','school','nun','military','franchise'];
 function visibleOutfitTiles(){
+  if (selectedOutfitSub === 'uniform') return getNormalTiles().filter(t=>UNIFORM_TAGS.some(tag=>tileTags(t).includes(tag)));
   if (selectedOutfitSub === 'casual') return getNormalTiles().filter(t=>tileTags(t).includes('casual'));
+  if (selectedOutfitSub === 'fantasy') return getNormalTiles().filter(t=>tileTags(t).includes('fantasy'));
   if (selectedOutfitSub === 'random') return getRandomTiles();
   return getNormalTiles();
 }
