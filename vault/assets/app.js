@@ -518,6 +518,10 @@ function fsStr(fields, key) {
   var v = fields && fields[key];
   return (v && typeof v.stringValue === 'string') ? v.stringValue : '';
 }
+function fsTs(fields, key) {
+  var v = fields && fields[key];
+  return (v && typeof v.timestampValue === 'string') ? v.timestampValue : '';
+}
 function trunkDocToTile(doc, i) {
   var f = doc.fields || {};
   var docId = (doc.name || '').split('/').pop() || ('doc' + i);
@@ -553,7 +557,13 @@ function loadTrunkMirror() {
   }
   return fetchPage(url).then(function () {
     // 의상(cat=outfit) 중 속옷(sub=underwear) 제외
-    all.sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
+    // 만든 순서(createdAt)대로 — 문서 ID로 정렬하면 뒤죽박죽이 된다
+    all.sort(function (a, b) {
+      var ta = fsTs((a.fields || {}), 'createdAt') || '9999';
+      var tb = fsTs((b.fields || {}), 'createdAt') || '9999';
+      if (ta === tb) return (a.name || '').localeCompare(b.name || '');
+      return ta < tb ? -1 : 1;
+    });
     var general = all.filter(function (doc) {
       var f = doc.fields || {};
       return fsStr(f, 'cat') === 'outfit' && fsStr(f, 'sub') !== 'underwear';
