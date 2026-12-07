@@ -66,6 +66,11 @@
 .modal-theme-checks{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .theme-check{display:inline-flex;align-items:center;gap:5px;background:#f0ebe7;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:700}
 .theme-check input{width:auto;margin:0}
+.theme-check.top-check{border:2px solid var(--accent);color:var(--accent-deep);padding:6px 14px;font-size:13px}
+.theme-check.top-check:has(input:checked){background:var(--accent-deep);color:#fff;border-color:var(--accent-deep)}
+.modal-tag-sep{flex-basis:100%;height:0;border-top:1px dashed var(--border);margin:2px 0}
+.theme-check.rand-ind{cursor:default}
+.theme-check.rand-ind.active{background:var(--accent-deep);color:#fff;border-color:var(--accent-deep)}
 .btn-add{background:var(--accent-deep);color:#fff;border:none;border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px;cursor:pointer}
   .btn-add:hover{background:#4a2d6e}
   .btn-random{background:#fff;color:var(--accent-deep);border:2px solid var(--accent);border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px;cursor:pointer}
@@ -276,7 +281,7 @@
     <h3 id="tileModalTitle">타일 추가</h3>
     <label>옷 이름</label>
     <input id="tileName" placeholder="예: 겨울 코트">
-    <div id="tileTagRow"><label>태그</label><div class="modal-theme-checks" id="tileTagChecks"><label class="theme-check"><input type="checkbox" value="casual">사복</label><label class="theme-check"><input type="checkbox" value="uniform">유니폼</label><label class="theme-check"><input type="checkbox" value="athletic">운동복</label><label class="theme-check"><input type="checkbox" value="costume">코스튬</label><label class="theme-check"><input type="checkbox" value="dress">드레스</label><label class="theme-check"><input type="checkbox" value="swim">수영복</label><label class="theme-check"><input type="checkbox" value="underwear">속옷</label><label class="theme-check"><input type="checkbox" value="pajamas">잠옷</label><label class="theme-check"><input type="checkbox" value="special">특수</label><label class="theme-check"><input type="checkbox" value="maid">메이드</label><label class="theme-check"><input type="checkbox" value="school">교복</label><label class="theme-check"><input type="checkbox" value="nun">수녀</label><label class="theme-check"><input type="checkbox" value="military">군복</label><label class="theme-check"><input type="checkbox" value="hanbok">한복</label><label class="theme-check"><input type="checkbox" value="china">중국</label><label class="theme-check"><input type="checkbox" value="japan">일본</label><label class="theme-check"><input type="checkbox" value="fantasy">판타지</label><label class="theme-check"><input type="checkbox" value="party">파티</label><label class="theme-check"><input type="checkbox" value="specialday">스페셜데이</label><label class="theme-check"><input type="checkbox" value="lolita">로리타</label><label class="theme-check"><input type="checkbox" value="pervert">변태</label><label class="theme-check"><input type="checkbox" value="franchise">프랜차이즈</label></div></div>
+    <div id="tileTagRow"><label>태그</label><div class="modal-theme-checks" id="tileTagChecks"><label class="theme-check top-check"><input type="checkbox" value="uniform">유니폼</label><label class="theme-check top-check"><input type="checkbox" value="casual">사복</label><span class="theme-check top-check rand-ind" id="tileRandInd">랜덤존</span><label class="theme-check top-check"><input type="checkbox" value="fantasy">판타지</label><div class="modal-tag-sep"></div><label class="theme-check"><input type="checkbox" value="athletic">운동복</label><label class="theme-check"><input type="checkbox" value="costume">코스튬</label><label class="theme-check"><input type="checkbox" value="dress">드레스</label><label class="theme-check"><input type="checkbox" value="swim">수영복</label><label class="theme-check"><input type="checkbox" value="underwear">속옷</label><label class="theme-check"><input type="checkbox" value="pajamas">잠옷</label><label class="theme-check"><input type="checkbox" value="special">특수</label><label class="theme-check"><input type="checkbox" value="maid">메이드</label><label class="theme-check"><input type="checkbox" value="school">교복</label><label class="theme-check"><input type="checkbox" value="nun">수녀</label><label class="theme-check"><input type="checkbox" value="military">군복</label><label class="theme-check"><input type="checkbox" value="hanbok">한복</label><label class="theme-check"><input type="checkbox" value="china">중국</label><label class="theme-check"><input type="checkbox" value="japan">일본</label><label class="theme-check"><input type="checkbox" value="party">파티</label><label class="theme-check"><input type="checkbox" value="specialday">스페셜데이</label><label class="theme-check"><input type="checkbox" value="lolita">로리타</label><label class="theme-check"><input type="checkbox" value="pervert">변태</label><label class="theme-check"><input type="checkbox" value="franchise">프랜차이즈</label></div></div>
 <div class="variant-toggle-row"><span>바리에이션 사용</span><button type="button" class="toggle-switch" id="tileUseVariantsToggle" onclick="toggleVariantSwitch()" aria-pressed="false"><span class="toggle-knob"></span></button></div>
     <input type="checkbox" id="tileUseVariants" style="display:none">
     <div id="tilePromptRow">
@@ -867,7 +872,12 @@ window.copyTile = async function(id, ev){
     if (tagRow) tagRow.style.display = modalCat === 'outfit' ? '' : 'none';
     const tagChecks = document.querySelectorAll('#tileTagChecks input');
     const curTags = et0 ? tileTags(et0) : [];
-    tagChecks.forEach(c=>{ c.checked = curTags.includes(c.value); });
+    tagChecks.forEach(c=>{
+      if (c.value === 'uniform') c.checked = UNIFORM_TAGS.some(tag=>curTags.includes(tag));
+      else c.checked = curTags.includes(c.value);
+    });
+    const ri = document.getElementById('tileRandInd');
+    if (ri) ri.classList.toggle('active', et0 ? isRandomTile(et0) : false);
     if (editId){
       const t = tiles.find(x=>x.id===editId);
       document.getElementById('tileName').value = t ? (t.name || '') : '';
@@ -891,6 +901,23 @@ window.copyTile = async function(id, ev){
   };
   document.getElementById('tileModal').addEventListener('click', e=>{
     if (e.target.id === 'tileModal') closeTileModal();
+  });
+  document.getElementById('tileTagChecks').addEventListener('change', e=>{
+    const cb = e.target;
+    if (!cb || cb.type !== 'checkbox') return;
+    const boxes = [...document.querySelectorAll('#tileTagChecks input[type=checkbox]')];
+    const byVal = v => boxes.find(b=>b.value===v);
+    if (cb.value === 'uniform' && !cb.checked) {
+      UNIFORM_TAGS.slice(1).forEach(v=>{ const b = byVal(v); if (b) b.checked = false; });
+    } else if (UNIFORM_TAGS.includes(cb.value)) {
+      const anyFam = UNIFORM_TAGS.some(v=>{ const b = byVal(v); return b && b.checked; });
+      const g = byVal('uniform');
+      if (g) g.checked = anyFam;
+    }
+  });
+  document.getElementById('tilePrompt').addEventListener('input', e=>{
+    const ri = document.getElementById('tileRandInd');
+    if (ri) ri.classList.toggle('active', (e.target.value || '').includes('||'));
   });
   document.getElementById('tileImage').addEventListener('change', e=>{
     const file = e.target.files[0];
