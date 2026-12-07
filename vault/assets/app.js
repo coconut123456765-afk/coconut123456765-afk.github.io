@@ -163,14 +163,38 @@ function renderFavRemote() {
   var list = $('favRemoteList');
   if (!list) return;
   $('favRemoteEmpty').classList.toggle('hidden', favs.length > 0);
-  list.innerHTML = favs.map(function (f) {
-    var t = favLiveTile(f);
-    return '<div class="fav-remote-row">' +
-      '<button type="button" class="fav-remote-item" data-tab-id="' + f.tabId + '" data-tile-id="' + f.id + '">' +
-      '<span class="fav-remote-item-name">' + esc(t.name || f.name || '') + '</span>' +
-      '<span class="fav-remote-item-tab">' + esc(f.tabName || tabNameOf(f.tabId) || '') + '</span></button>' +
-      '<button type="button" class="fav-remote-x" data-tab-id="' + f.tabId + '" data-tile-id="' + f.id + '" title="즐겨찾기에서 빼기">✕</button></div>';
-  }).join('');
+  // 탭별로 묶어서 보여준다 — 탭 상관없이 쌓이면 보기 힘들다 (도안대로)
+  var groups = {}; // tabId -> {tabId, tabName, items}
+  var order = [];
+  favs.forEach(function (f) {
+    var key = String(f.tabId);
+    if (!groups[key]) {
+      groups[key] = { tabId: f.tabId, tabName: f.tabName || tabNameOf(f.tabId) || '기타', items: [] };
+      order.push(key);
+    }
+    groups[key].items.push(f);
+  });
+  // 탭 표시 순서대로 그룹 정렬 (없으면 추가된 순서)
+  var tabOrder = state.tabOrder || [];
+  order.sort(function (a, b) {
+    var ia = tabOrder.indexOf(Number(a)), ib = tabOrder.indexOf(Number(b));
+    if (ia < 0) ia = 999; if (ib < 0) ib = 999;
+    return ia - ib;
+  });
+  var html = '';
+  order.forEach(function (key) {
+    var g = groups[key];
+    html += '<div class="fav-remote-group"><div class="fav-remote-group-title">' + esc(g.tabName) + '</div>';
+    g.items.forEach(function (f) {
+      var t = favLiveTile(f);
+      html += '<div class="fav-remote-row">' +
+        '<button type="button" class="fav-remote-item" data-tab-id="' + f.tabId + '" data-tile-id="' + f.id + '">' +
+        '<span class="fav-remote-item-name">' + esc(t.name || f.name || '') + '</span></button>' +
+        '<button type="button" class="fav-remote-x" data-tab-id="' + f.tabId + '" data-tile-id="' + f.id + '" title="즐겨찾기에서 빼기">✕</button></div>';
+    });
+    html += '</div>';
+  });
+  list.innerHTML = html;
   list.querySelectorAll('.fav-remote-item').forEach(function (b) {
     b.addEventListener('click', function () {
       var tabId = Number(b.dataset.tabId) || null;

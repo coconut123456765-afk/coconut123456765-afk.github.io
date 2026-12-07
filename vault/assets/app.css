@@ -560,3 +560,10 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
 .chip-mini:hover { border-color: var(--brass); color: var(--brass); }
 .chip-mini:disabled { opacity: 0.35; cursor: default; }
 .chip-edit-done { margin-left: 6px; }
+
+/* 즐겨찾기 리모콘 — 탭별 그룹 (탭 상관없이 쌓이면 보기 힘들다) */
+.fav-remote-group { margin-bottom: 6px; }
+.fav-remote-group-title {
+  font-size: 12px; font-weight: 700; color: var(--brass);
+  padding: 7px 10px 3px; letter-spacing: 0.02em;
+}
