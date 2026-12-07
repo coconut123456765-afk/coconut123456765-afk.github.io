@@ -138,10 +138,10 @@ function toggleFav(tile) {
   refreshFavStars(tile);
 }
 function refreshFavStars(tile) {
-  // 해당 타일의 ★ 버튼 표시만 갱신 (격자 전체를 다시 그리지 않음)
+  // 해당 타일의 왼쪽 위 별 표시만 갱신 (격자 전체를 다시 그리지 않음)
   document.querySelectorAll('.tile[data-tile-id="' + tile.id + '"]').forEach(function (wrap) {
-    var b = wrap.querySelector('[data-act="fav"]');
-    if (b) b.textContent = isFav(tile.tabId, tile.id) ? '★' : '☆';
+    var b = wrap.querySelector('.tile-fav');
+    if (b) { b.textContent = isFav(tile.tabId, tile.id) ? '★' : '☆'; b.classList.toggle('on', isFav(tile.tabId, tile.id)); }
   });
   if (state.detailTile && state.detailTile.id === tile.id && state.detailTile.tabId === tile.tabId) {
     $('favDetailBtn').textContent = isFav(tile.tabId, tile.id) ? '★ 즐겨찾기 해제' : '☆ 즐겨찾기';
@@ -190,10 +190,10 @@ function renderFavRemote() {
         favs.splice(idx, 1);
         saveFavs();
         renderFavRemote();
-        // 격자에 보이는 타일의 ★도 갱신
+        // 격자에 보이는 타일의 왼쪽 위 별도 갱신
         document.querySelectorAll('.tile[data-tile-id="' + id + '"]').forEach(function (wrap) {
-          var s = wrap.querySelector('[data-act="fav"]');
-          if (s) s.textContent = '☆';
+          var s = wrap.querySelector('.tile-fav');
+          if (s) { s.textContent = '☆'; s.classList.remove('on'); }
         });
         toast('즐겨찾기에서 뺐어요');
       }
@@ -204,6 +204,24 @@ function setFavRemoteOpen(open) {
   $('favRemote').classList.toggle('open', open);
   $('favRemoteBody').classList.toggle('hidden', !open);
   $('favRemoteToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+  try { localStorage.setItem(FAV_OPEN_KEY, open ? '1' : '0'); } catch (e) {}
+}
+/* 리모콘 왼쪽/오른쪽 위치 — 기본은 오른쪽. 여백이 넓어서 기본은 펼친 상태. */
+var FAV_OPEN_KEY = 'vault-fav-open';
+var FAV_SIDE_KEY = 'vault-fav-side';
+function setFavRemoteSide(side) {
+  $('favRemote').classList.toggle('left', side === 'left');
+  try { localStorage.setItem(FAV_SIDE_KEY, side); } catch (e) {}
+}
+function applyFavRemotePrefs() {
+  var side = 'right';
+  var open = true; // 기본은 펼친 상태
+  try {
+    if (localStorage.getItem(FAV_SIDE_KEY) === 'left') side = 'left';
+    if (localStorage.getItem(FAV_OPEN_KEY) === '0') open = false;
+  } catch (e) {}
+  setFavRemoteSide(side);
+  setFavRemoteOpen(open);
 }
 
 /* ---------- 한글 유틸 ---------- */
@@ -919,17 +937,19 @@ function tileHtml(tile) {
       (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
       '</span></span>';
   }
-  // 하단 버튼 행: ★즐겨찾기 / 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
-  // 미러 타일(트렁크)은 보기만 — 수정·삭제는 트렁크에서 한다 (★는 미러도 가능)
-  var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
-  var foot = '<button type="button" class="tile-act" data-act="fav" title="즐겨찾기">' + favStar + '</button>' +
-    '<button type="button" class="tile-act" data-act="view">보기</button>' +
+  // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
+  // 미러 타일(트렁크)은 보기만 — 수정·삭제는 트렁크에서 한다
+  // 즐겨찾기 별은 하단 툴바가 길어져서 왼쪽 위 오버레이로 둔다 (tile-fav)
+  var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
     (tile.mirror ? '' :
       (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
       '<button type="button" class="tile-act" data-act="edit">수정</button>' +
       '<button type="button" class="tile-act danger" data-act="del">삭제</button>');
+  var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
+  var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
+    '<button type="button" class="tile-fav' + favOn + '" title="즐겨찾기">' + favStar + '</button>' +
     '<button type="button" class="tile-body">' + body + '</button>' +
     '<div class="tile-foot">' + foot + '</div>' +
     '<span class="copy-badge hidden">복사됨</span></div>';
@@ -971,12 +991,17 @@ function wireTiles(gridEl, tilesOf) {
       copyText(tile.prompt || '', '프롬프트를 복사했어요');
       flashCopy(wrap);
     });
+    // 왼쪽 위 즐겨찾기 별 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다
+    var favBtn = wrap.querySelector('.tile-fav');
+    if (favBtn) favBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleFav(tile);
+    });
     wrap.querySelectorAll('.tile-act').forEach(function (b) {
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         var act = b.dataset.act;
         if (act === 'view') openDetail(tile);
-        else if (act === 'fav') toggleFav(tile);
         else if (act === 'neg') copyText(tile.uc || '', '네거티브를 복사했어요');
         else if (act === 'edit') openEdit(tile);
         else if (act === 'del') deleteTile(tile);
@@ -1723,6 +1748,7 @@ function init() {
   addTabBtnEl = $('addTabBtn');
   loadFavs(); // 즐겨찾기 리모콘 — 타일 그리기 전에 불러둔다
   renderFavRemote();
+  applyFavRemotePrefs(); // 리모콘 펼침/위치(왼쪽·오른쪽) 저장값 적용 (기본: 펼침·오른쪽)
   initGuide(); // 구도·앵글 안내 패널 (접이식, 탭 데이터와 무관하게 바로 초기화)
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
   applyTheme(theme === 'light' ? 'light' : 'dark');
@@ -1831,6 +1857,10 @@ function init() {
   $('favDetailBtn').addEventListener('click', function () { if (state.detailTile) toggleFav(state.detailTile); });
   $('favRemoteToggle').addEventListener('click', function () { setFavRemoteOpen(true); renderFavRemote(); });
   $('favRemoteFold').addEventListener('click', function () { setFavRemoteOpen(false); });
+  $('favRemoteSide').addEventListener('click', function () {
+    var isLeft = $('favRemote').classList.contains('left');
+    setFavRemoteSide(isLeft ? 'right' : 'left');
+  });
   $('deleteTileBtn').addEventListener('click', deleteTile);
   $('editForm').addEventListener('submit', saveEdit);
   function tryCloudinaryUpload() {
