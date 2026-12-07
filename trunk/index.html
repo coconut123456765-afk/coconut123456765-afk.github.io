@@ -59,8 +59,9 @@
 .theme-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .theme-chip{flex:0 0 auto;background:#fff;color:var(--muted);border:1px solid var(--border);border-radius:12px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .theme-chip.active{background:var(--accent);color:#fff;border-color:var(--accent)}
-  .theme-chip.casual-chip{border:2px solid var(--accent);color:var(--accent-deep);padding:6px 14px;font-size:13px}
-  .theme-chip.casual-chip.active{background:var(--accent-deep);color:#fff;border-color:var(--accent-deep)}
+  .theme-chip.top-chip{border:2px solid var(--accent);color:var(--accent-deep);padding:6px 14px;font-size:13px}
+  .theme-chip.top-chip.active{background:var(--accent-deep);color:#fff;border-color:var(--accent-deep)}
+  .theme-chips-sep{flex-basis:100%;height:0;border-top:1px dashed var(--border);margin:2px 0}
 .modal-theme-checks{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .theme-check{display:inline-flex;align-items:center;gap:5px;background:#f0ebe7;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:700}
 .theme-check input{width:auto;margin:0}
@@ -197,6 +198,7 @@
 <button class="theme-tab" data-sub="casual" onclick="toggleOutfitSub('casual')">사복</button>
 <button class="theme-tab" data-sub="random" onclick="toggleOutfitSub('random')">랜덤존</button>
 <button class="theme-tab" data-sub="fantasy" onclick="toggleOutfitSub('fantasy')">판타지</button>
+<button class="theme-tab" data-sub="other" onclick="toggleOutfitSub('other')">기타</button>
 </div>
 <div class="theme-tabs" id="tagTabs" style="display:none">
 <span class="filter-label">태그</span>
@@ -372,6 +374,7 @@ function visibleOutfitTiles(){
   if (selectedOutfitSub === 'uniform') return getNormalTiles().filter(t=>UNIFORM_TAGS.some(tag=>tileTags(t).includes(tag)));
   if (selectedOutfitSub === 'casual') return getNormalTiles().filter(t=>tileTags(t).includes('casual'));
   if (selectedOutfitSub === 'fantasy') return getNormalTiles().filter(t=>tileTags(t).includes('fantasy'));
+  if (selectedOutfitSub === 'other') return getNormalTiles().filter(t=>tileTags(t).length === 0);
   if (selectedOutfitSub === 'random') return getRandomTiles();
   return getNormalTiles();
 }
@@ -648,9 +651,13 @@ render();
     await copyRandomFromList(getRandomTiles().filter(x=>tileEffectivePrompt(x).trim()));
   };
   let organizeMode = false;   let selectedVariant = {};   let variantRows = [];
+  const TOP_TAGS = ['casual','uniform','maid','school','nun','military','franchise','fantasy'];
   function themeChipsHTML(t){
     const has = tileTags(t);
-    return `<div class="theme-chips" onclick="event.stopPropagation()">` + TAGS.map(th=>`<button class="theme-chip${th[0]==='casual' ? ' casual-chip' : ''} ${has.includes(th[0]) ? 'active' : ''}" onclick="toggleTileTag('${t.id}', '${th[0]}')">${th[1]}</button>`).join('') + `</div>`;
+    const chip = th=>`<button class="theme-chip${TOP_TAGS.includes(th[0]) ? ' top-chip' : ''} ${has.includes(th[0]) ? 'active' : ''}" onclick="toggleTileTag('${t.id}', '${th[0]}')">${th[1]}</button>`;
+    const top = TAGS.filter(th=>TOP_TAGS.includes(th[0])).map(chip).join('');
+    const rest = TAGS.filter(th=>!TOP_TAGS.includes(th[0])).map(chip).join('');
+    return `<div class="theme-chips" onclick="event.stopPropagation()">${top}<div class="theme-chips-sep"></div>${rest}</div>`;
   }
   function tileVariants(t){
     const v = Array.isArray(t.variants) ? t.variants.filter(x=>x && (x.prompt || '').trim()) : [];
