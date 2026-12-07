@@ -690,7 +690,22 @@ function loadTrunkMirror() {
       if (d.nextPageToken) return fetchPage(TRUNK_FIRESTORE_URL + '?pageSize=1000&pageToken=' + encodeURIComponent(d.nextPageToken) + '&key=' + TRUNK_FIREBASE_API_KEY);
     });
   }
-  return fetchPage(url).then(function () {
+  // 429(요청 과다) 등 일시적 오류면 잠시 뒤 다시 시도한다 (최대 3번: 5초, 15초, 45초).
+  // 새로고침을 연달아 하면 Firestore가 429를 내고 미러가 안 뜨므로, 바로 포기하지 않고 기다렸다가 재시도한다.
+  var delays = [5000, 15000, 45000];
+  var attempt = 0;
+  function tryLoad() {
+    all = [];
+    return fetchPage(url).catch(function (err) {
+      if (attempt < delays.length) {
+        var d = delays[attempt++];
+        if (window.console && console.warn) console.warn('트렁크 미러 로드 실패, ' + (d / 1000) + '초 뒤 재시도:', err);
+        return new Promise(function (res) { setTimeout(res, d); }).then(tryLoad);
+      }
+      throw err;
+    });
+  }
+  return tryLoad().then(function () {
     // 의상(cat=outfit) 중 속옷(sub=underwear) 제외
     // 만든 순서(createdAt)대로 — 문서 ID로 정렬하면 뒤죽박죽이 된다
     all.sort(function (a, b) {
@@ -708,9 +723,9 @@ function loadTrunkMirror() {
     return state.trunkTiles;
   }).catch(function (err) {
     state.trunkTiles = [];
-    state.trunkLoaded = true; // 실패해도 다시 시도하지 않음 (새로고침 시 재시도)
+    state.trunkLoaded = true; // 재시도 3번까지 다 실패한 뒤에는 포기 (새로고침하면 다시 시도)
     if (window.console && console.warn) console.warn('트렁크 미러 로드 실패:', err);
-    toast('트렁크 미러를 불러오지 못했어요 — 의상 42개만 보여요');
+    toast('트렁크 미러를 불러오지 못했어요 — 잠시 뒤 새로고침해 보세요 (의상 42개만 보여요)');
     return [];
   });
 }
