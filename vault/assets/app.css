@@ -567,3 +567,12 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
   font-size: 12px; font-weight: 700; color: var(--brass);
   padding: 7px 10px 3px; letter-spacing: 0.02em;
 }
+
+/* 구도·앵글 안내 — 도면 왼쪽(작게) + 안내표 오른쪽 나란히 (2026-12-08 Don 요청: 세로로 길어서 화면을 너무 가림) */
+.guide-layout { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 12px; align-items: start; }
+.guide-layout .guide-card { margin-bottom: 0; }
+@media (max-width: 900px) {
+  .guide-layout { grid-template-columns: 1fr; }
+  .guide-layout .guide-card { margin-bottom: 12px; }
+  .guide-layout .guide-card:last-child { margin-bottom: 0; }
+}

@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261208-remote5">
+<link rel="stylesheet" href="assets/app.css?v=20261208-remote6">
 </head>
 <body>
 <header class="topbar">
@@ -69,6 +69,7 @@ try {
         <span id="guideDirtyMark" class="guide-dirty" hidden>● 저장 안 됨</span>
       </div>
       <p id="guideEditHint" class="hint" hidden>편집 모드 — 표에서 이름·태그·위치·설명을 고치고, 자르는 높이를 조절하세요. 도면을 누르면 해당 행으로 이동합니다. 저장은 이 브라우저에 내 프리셋으로 남습니다.</p>
+      <div class="guide-layout">
       <div class="guide-card">
         <svg id="guideDiagram" viewBox="0 0 1000 700" role="img" aria-label="샷 프레이밍 안내 도면">
           <g id="guideFigure" fill="#9aa0a8">
@@ -98,6 +99,7 @@ try {
           </table>
         </div>
         <button id="guideAddBtn" class="btn guide-add-row" type="button" hidden>+ 프레이밍 추가</button>
+      </div>
       </div>
     </div>
   </section>
