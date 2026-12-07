@@ -373,6 +373,7 @@ function loadOverlay() {
 function saveOverlay() {
   if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
   localStorage.setItem(OVERLAY_KEY, JSON.stringify(state.overlay));
+  if (overlayChangedCount() > 0) scheduleAutoSave();
 }
 function markTabChanged(tabId) {
   if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
@@ -394,6 +395,68 @@ function updateSaveBtn() {
   var n = overlayChangedCount();
   $('saveBtn').classList.toggle('hidden', n === 0);
   $('saveCount').textContent = n ? '(' + n + ')' : '';
+}
+/* ---------- GitHub 자동 저장 ---------- */
+/* 편집이 생기면 잠시 뒤 GitHub에 자동 저장한다 (도시처럼).
+   PAT이 없으면 자동 저장을 안 하고 저장 버튼만 보여준다.
+   저장 중에 새 편집이 생기면 오버레이를 비우지 않고 다시 예약한다. */
+var autoSaveTimer = null;
+var autoSaving = false;
+function scheduleAutoSave() {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(function () { autoSaveTimer = null; autoSaveToGitHub(); }, 5000);
+}
+function autoSaveToGitHub() {
+  if (autoSaving) return;
+  if (!overlayChangedCount()) return;
+  var pat = localStorage.getItem(PAT_KEY) || '';
+  if (!pat) return; // PAT 없으면 수동 저장 버튼으로
+  var files = changedFiles();
+  if (!files.length) return;
+  autoSaving = true;
+  // 저장 시작 시점의 오버레이 지문 (저장 중 바뀐 게 있는지 나중에 비교)
+  var snapOverlay = state.overlay;
+  var snapChanged = {};
+  Object.keys((state.overlay && state.overlay.changedTabs) || {}).forEach(function (k) { snapChanged[k] = state.overlay.changedTabs[k]; });
+  var snapTabOrder = state.overlay && state.overlay.tabOrder;
+  var snapNewTabs = state.overlay && state.overlay.newTabs;
+  var snapDeleted = state.overlay && state.overlay.deletedTabs;
+  var snapMeta = state.overlay && state.overlay.tabsMetaChanged;
+  var chain = Promise.resolve();
+  var done = [];
+  files.forEach(function (f) {
+    chain = chain.then(function () { return f.delete ? githubDeleteFile(pat, f) : githubPutFile(pat, f); }).then(function () { done.push(f.label); });
+  });
+  chain.then(function () {
+    autoSaving = false;
+    var unchanged = state.overlay === snapOverlay;
+    if (unchanged) {
+      var keys = Object.keys((state.overlay && state.overlay.changedTabs) || {});
+      var snapKeys = Object.keys(snapChanged);
+      if (keys.length !== snapKeys.length) unchanged = false;
+      else {
+        for (var i = 0; i < snapKeys.length; i++) {
+          if (state.overlay.changedTabs[snapKeys[i]] !== snapChanged[snapKeys[i]]) { unchanged = false; break; }
+        }
+      }
+      if (unchanged && (state.overlay.tabOrder !== snapTabOrder || state.overlay.newTabs !== snapNewTabs || state.overlay.deletedTabs !== snapDeleted || state.overlay.tabsMetaChanged !== snapMeta)) unchanged = false;
+    }
+    if (unchanged) {
+      state.dataVersion = state.dataVersion + 1;
+      state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+      saveOverlay();
+      updateSaveBtn();
+      toast('자동으로 GitHub에 저장했어요');
+      renderTabs();
+    } else {
+      // 저장 중에 새 편집이 생겼으니 그걸 다시 저장
+      updateSaveBtn();
+      scheduleAutoSave();
+    }
+  }).catch(function (err) {
+    autoSaving = false;
+    toast('자동 저장에 실패했어요. GitHub에 저장 버튼을 눌러요. (' + (err.message || err) + ')');
+  });
 }
 function applyOverlay() {
   var o = state.overlay;
