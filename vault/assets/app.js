@@ -533,6 +533,7 @@ function trunkDocToTile(doc, i) {
     series: '',
     postCount: 0,
     thumb: '',
+    imgData: fsStr(f, 'img') || '',
     mirror: true,
     trunkDocId: docId
   };
@@ -777,8 +778,12 @@ function tileThumbError(img) {
    다른 탭은 이름 초성 규칙을 유지한다 (프로토타입 증거가 최애 타일에만 있음). */
 function tileHtml(tile) {
   var key = tile.thumb || '';
+  var imgData = tile.imgData || '';
   var body = '';
-  if (key) {
+  if (imgData) {
+    body = '<span class="tile-media"><img class="tile-thumb" src="' + esc(imgData) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
+      '<span class="tile-name">' + esc(tile.name) + '</span>';
+  } else if (key) {
     body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span>';
   } else if (tile.tabId === 19) {
@@ -1132,10 +1137,11 @@ function refreshGlobalIfVisible() {
    (2) detached Image로도 미리 로딩해 어느 경로로든 뜨게 한다.
    둘 중 어느 쪽이 먼저 와도 이미지가 보인다. 실패하면 영역을 숨긴다. */
 function setThumbInto(imgEl, wrapEl, tile) {
+  var imgData = tile.imgData || '';
   var key = tile.thumb || '';
-  if (!key) { wrapEl.classList.add('hidden'); return; }
+  if (!imgData && !key) { wrapEl.classList.add('hidden'); return; }
   wrapEl.classList.remove('hidden');
-  var url = cloudinaryUrl(key, 800);
+  var url = imgData || cloudinaryUrl(key, 800);
   imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
   imgEl.classList.remove('hidden');
   imgEl.src = url;
