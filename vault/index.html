@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261208-remote3">
+<link rel="stylesheet" href="assets/app.css?v=20261208-remote4">
 </head>
 <body>
 <header class="topbar">
@@ -122,6 +122,7 @@ try {
     </div>
     <div class="toolbar-row">
       <input id="tabSearch" type="search" placeholder="이름·태그 검색" autocomplete="off" aria-label="탭 내 검색">
+      <button id="catEditBtn" class="btn btn-ghost btn-sm" type="button" title="카테고리 이름 변경·순서 변경">카테고리 편집</button>
       <button id="addTileBtn" class="btn btn-brass" type="button">＋ 타일 추가</button>
     </div>
     <div id="chipRow" class="chip-row" aria-label="필터"></div>
@@ -268,6 +269,6 @@ try {
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script src="assets/app.js?v=20261208-remote3"></script>
+<script src="assets/app.js?v=20261208-remote4"></script>
 </body>
 </html>

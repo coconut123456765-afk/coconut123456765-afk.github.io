@@ -551,3 +551,12 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
 @media (max-width: 640px) {
   .fav-remote.left { left: 6px; }
 }
+
+/* 카테고리 편집 모드 — 그룹 칩 이름 변경·순서 변경 */
+.chip-edit { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--brass); border-radius: 20px; background: var(--plate2); color: var(--text); font-size: 13px; }
+.chip-edit .chip-name { font-weight: 700; }
+.chip-edit .chip-count { opacity: 0.7; font-size: 12px; }
+.chip-mini { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); background: var(--plate1); color: var(--text); font-size: 12px; line-height: 1; cursor: pointer; font-family: inherit; padding: 0; }
+.chip-mini:hover { border-color: var(--brass); color: var(--brass); }
+.chip-mini:disabled { opacity: 0.35; cursor: default; }
+.chip-edit-done { margin-left: 6px; }

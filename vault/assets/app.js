@@ -74,7 +74,8 @@ var state = {
   globalShown: PAGE,
   globalResults: [],
   reorderMode: false,
-  overlay: null,       // {baseVersion, changedTabs, tabOrder, thumbs}
+  catEdit: false,      // 카테고리(그룹) 편집 모드 — 이름 변경·순서 변경
+  overlay: null,       // {baseVersion, changedTabs, tabOrder, thumbs, groupOrder}
   editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
   pendingThumb: null,  // {key, dataUrl, size, note}
   detailTile: null,
@@ -498,12 +499,12 @@ function loadOverlay() {
   } catch (e) { return null; }
 }
 function saveOverlay() {
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
   localStorage.setItem(OVERLAY_KEY, JSON.stringify(state.overlay));
   if (overlayChangedCount() > 0) scheduleAutoSave();
 }
 function markTabChanged(tabId) {
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
   state.overlay.changedTabs[String(tabId)] = JSON.parse(JSON.stringify(state.tiles[tabId] || []));
   saveOverlay();
   globalCache.clear();
@@ -516,6 +517,7 @@ function overlayChangedCount() {
   if (state.overlay.moreTabIds) n += 1;
   if (state.overlay.deletedTabs) n += state.overlay.deletedTabs.length;
   if (state.overlay.tabsMetaChanged) n += 1;
+  if (state.overlay.groupOrder && Object.keys(state.overlay.groupOrder).length) n += 1;
   return n;
 }
 function updateSaveBtn() {
@@ -549,6 +551,7 @@ function autoSaveToGitHub() {
   var snapNewTabs = state.overlay && state.overlay.newTabs;
   var snapDeleted = state.overlay && state.overlay.deletedTabs;
   var snapMeta = state.overlay && state.overlay.tabsMetaChanged;
+  var snapGroupOrder = state.overlay && state.overlay.groupOrder;
   var chain = Promise.resolve();
   var done = [];
   files.forEach(function (f) {
@@ -566,11 +569,11 @@ function autoSaveToGitHub() {
           if (state.overlay.changedTabs[snapKeys[i]] !== snapChanged[snapKeys[i]]) { unchanged = false; break; }
         }
       }
-      if (unchanged && (state.overlay.tabOrder !== snapTabOrder || state.overlay.newTabs !== snapNewTabs || state.overlay.deletedTabs !== snapDeleted || state.overlay.tabsMetaChanged !== snapMeta)) unchanged = false;
+      if (unchanged && (state.overlay.tabOrder !== snapTabOrder || state.overlay.newTabs !== snapNewTabs || state.overlay.deletedTabs !== snapDeleted || state.overlay.tabsMetaChanged !== snapMeta || state.overlay.groupOrder !== snapGroupOrder)) unchanged = false;
     }
     if (unchanged) {
       state.dataVersion = state.dataVersion + 1;
-      state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
+      state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
       saveOverlay();
       updateSaveBtn();
       toast('자동으로 GitHub에 저장했어요');
@@ -616,6 +619,11 @@ function applyOverlay() {
     o.moreTabIds.forEach(function (id) { moreSet[id] = 1; });
     state.tabs.forEach(function (t) { t.more = !!moreSet[t.id]; });
   }
+  // 카테고리 순서 오버레이 적용 (저장 전 다시 열어도 반영되게)
+  Object.keys(o.groupOrder || {}).forEach(function (tabId) {
+    var t = tabById(Number(tabId));
+    if (t) t.groupOrder = o.groupOrder[tabId].slice();
+  });
 }
 
 /* ---------- 데이터 로드 ---------- */
@@ -1034,18 +1042,107 @@ function renderGrid() {
     : '';
 }
 
+/* ---------- 카테고리(그룹) 이름 변경·순서 변경 ---------- */
+/* 그룹 순서는 탭 객체의 groupOrder(배열)에 저장하고 tabs.json에 함께 저장한다.
+   (그룹 없음)은 저장된 그룹이 아니라서 이름 변경은 안 되고 순서 이동만 된다.
+   의상 탭의 미러 그룹(costume-general)은 트렁크에서 오는 보기 전용이라 이름 변경·이동이 안 된다. */
+function groupOrderOf(tabId) {
+  var tab = tabById(tabId);
+  if (tab && Array.isArray(tab.groupOrder) && tab.groupOrder.length) return tab.groupOrder.slice();
+  var tiles = state.tiles[tabId] || [];
+  var groups = [], seen = {};
+  tiles.forEach(function (t) {
+    var g = t.grp || '(그룹 없음)';
+    if (!seen[g]) { seen[g] = 1; groups.push(g); }
+  });
+  return groups;
+}
+function saveGroupOrder(tabId, order) {
+  var tab = tabById(tabId);
+  if (tab) tab.groupOrder = order.slice();
+  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
+  if (!state.overlay.groupOrder) state.overlay.groupOrder = {};
+  state.overlay.groupOrder[String(tabId)] = order.slice();
+  state.overlay.tabsMetaChanged = true;
+  saveOverlay();
+}
+function renameGroup(oldName, newName) {
+  var tabId = state.activeTabId;
+  if (!newName || newName === oldName) return;
+  if (oldName === '(그룹 없음)') { toast('그룹 없음은 이름을 바꿀 수 없어요'); return; }
+  if (oldName === 'costume-general') { toast('트렁크 미러 그룹은 볼트에서 바꿀 수 없어요'); return; }
+  var tiles = state.tiles[tabId] || [];
+  var changed = false;
+  tiles.forEach(function (t) {
+    if ((t.grp || '') === oldName) { t.grp = newName; changed = true; }
+  });
+  if (!changed) { toast('해당 그룹의 타일이 없어요'); return; }
+  var order = groupOrderOf(tabId);
+  var idx = order.indexOf(oldName);
+  if (idx >= 0) order[idx] = newName;
+  saveGroupOrder(tabId, order);
+  markTabChanged(tabId);
+  renderChips(); renderGrid();
+  toast('카테고리 이름을 바꿨어요');
+}
+function moveGroup(name, dir) {
+  var tabId = state.activeTabId;
+  var order = groupOrderOf(tabId);
+  var idx = order.indexOf(name);
+  if (idx < 0) return;
+  var ni = idx + dir;
+  if (ni < 0 || ni >= order.length) return;
+  var tmp = order[idx]; order[idx] = order[ni]; order[ni] = tmp;
+  saveGroupOrder(tabId, order);
+  renderChips();
+}
 function renderChips() {
   var row = $('chipRow');
   row.innerHTML = '';
   var tiles = currentTiles();
   if (!tiles.length) return;
-  // 그룹 칩 (최애 탭 포함 전 탭)
+  // 그룹 칩 (최애 탭 포함 전 탭) — 저장된 groupOrder 순으로, 없으면 첫 등장 순
   var groups = [], counts = {};
   tiles.forEach(function (t) {
     var g = t.grp || '(그룹 없음)';
     if (!counts[g]) { counts[g] = 0; groups.push(g); }
     counts[g]++;
   });
+  var order = groupOrderOf(state.activeTabId);
+  groups.sort(function (a, b) {
+    var ia = order.indexOf(a), ib = order.indexOf(b);
+    if (ia < 0) ia = 999; if (ib < 0) ib = 999;
+    return ia - ib;
+  });
+  if (state.catEdit) {
+    // 편집 모드: 칩마다 ◀ ▶ 이동 + ✎ 이름 변경 (그룹 없음·미러 그룹은 ✎ 없음)
+    groups.forEach(function (g, i) {
+      var wrap = document.createElement('span');
+      wrap.className = 'chip-edit';
+      var canRename = g !== '(그룹 없음)' && g !== 'costume-general';
+      wrap.innerHTML = '<button type="button" class="chip-mini" data-mv="-1" title="앞으로"' + (i === 0 ? ' disabled' : '') + '>◀</button>' +
+        '<span class="chip-name">' + esc(g) + '</span> <span class="chip-count">' + counts[g] + '</span>' +
+        '<button type="button" class="chip-mini" data-mv="1" title="뒤로"' + (i === groups.length - 1 ? ' disabled' : '') + '>▶</button>' +
+        (canRename ? '<button type="button" class="chip-mini" data-rn="1" title="이름 변경">✎</button>' : '');
+      wrap.querySelectorAll('[data-mv]').forEach(function (b) {
+        b.addEventListener('click', function () { moveGroup(g, Number(b.dataset.mv)); });
+      });
+      var rn = wrap.querySelector('[data-rn]');
+      if (rn) rn.addEventListener('click', function () {
+        var nn = window.prompt('카테고리 새 이름', g);
+        if (nn == null) return;
+        nn = nn.trim();
+        if (!nn) { toast('이름을 입력해 주세요'); return; }
+        renameGroup(g, nn);
+      });
+      row.appendChild(wrap);
+    });
+    var done = document.createElement('button');
+    done.type = 'button'; done.className = 'btn btn-brass btn-sm chip-edit-done'; done.textContent = '완료';
+    done.addEventListener('click', function () { state.catEdit = false; renderChips(); $('catEditBtn').textContent = '카테고리 편집'; });
+    row.appendChild(done);
+    return;
+  }
   groups.forEach(function (g) {
     var c = document.createElement('button');
     c.type = 'button'; c.className = 'chip';
@@ -1120,6 +1217,8 @@ function selectTab(tabId, focusSearch) {
   state.grpFilter = '';
   state.seriesFilter = '';
   state.shown = PAGE;
+  state.catEdit = false; // 탭을 바꾸면 카테고리 편집 모드를 끈다
+  var ce = $('catEditBtn'); if (ce) ce.textContent = '카테고리 편집';
   $('tabSearch').value = '';
   $('globalSearch').value = '';
   state.globalQuery = '';
@@ -1551,13 +1650,14 @@ function changedFiles() {
   // tabs.json은 변경이 있을 때마다 dataVersion+1과 함께 커밋한다.
   // (타일만 바꿔도 버전을 올려야 다른 기기의 낡은 오버레이가 버려진다.
   //  순서 변경·이름 변경·탭 삭제만 한 경우에도 tabs.json은 나가야 한다.)
-  var hasMeta = !!(o.tabOrder || (o.newTabs && o.newTabs.length) || o.tabsMetaChanged || (o.deletedTabs && o.deletedTabs.length));
+  var hasMeta = !!(o.tabOrder || (o.newTabs && o.newTabs.length) || o.tabsMetaChanged || (o.deletedTabs && o.deletedTabs.length) || (o.groupOrder && Object.keys(o.groupOrder).length));
   if (files.length || hasMeta) {
     var order = o.tabOrder || state.tabOrder;
     var tabs = order.map(function (id) { return tabById(id); }).filter(Boolean)
       .map(function (t) {
         var entry = { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount };
         if (t.more) entry.more = true;
+        if (Array.isArray(t.groupOrder) && t.groupOrder.length) entry.groupOrder = t.groupOrder;
         return entry;
       });
     files.push({ path: 'vault/data/tabs.json', content: JSON.stringify({ dataVersion: state.dataVersion + 1, tabs: tabs }), label: 'tabs.json' });
@@ -1845,6 +1945,11 @@ function init() {
   $('tabMoreBtn').addEventListener('click', function () { state.shown += PAGE; renderGrid(); });
   $('globalMoreBtn').addEventListener('click', function () { state.globalShown += PAGE; renderGlobal(); });
   $('addTileBtn').addEventListener('click', function () { openEdit(null); });
+  $('catEditBtn').addEventListener('click', function () {
+    state.catEdit = !state.catEdit;
+    $('catEditBtn').textContent = state.catEdit ? '편집 중…' : '카테고리 편집';
+    renderChips();
+  });
   $('addTabBtn').addEventListener('click', function () {
     var name = window.prompt('새 탭 이름');
     if (name) addTab(name);
