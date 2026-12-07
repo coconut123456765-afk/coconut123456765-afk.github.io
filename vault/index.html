@@ -167,9 +167,25 @@ try {
     <label id="detailUcLabel" class="field-label hidden" for="detailUc">네거티브 (uc)</label>
     <textarea id="detailUc" readonly rows="2" class="hidden"></textarea>
     <div class="btn-row">
+      <button id="favDetailBtn" class="btn btn-plate" type="button">☆ 즐겨찾기</button>
       <button id="editTileBtn" class="btn btn-plate" type="button">수정</button>
       <button id="deleteTileBtn" class="btn btn-danger" type="button">삭제</button>
     </div>
+  </div>
+</div>
+
+<!-- 즐겨찾기 리모콘 — 자주 쓰는 타일을 옆 여백에 고정해두고 탭하면 프롬프트 복사.
+     접힌 상태가 기본. 펼치면 즐겨찾기 목록, 접기 버튼으로 다시 접는다.
+     즐겨찾기는 이 브라우저 localStorage(vault-favorites-v1)에 저장. -->
+<div id="favRemote" class="fav-remote" aria-label="즐겨찾기 리모콘">
+  <button id="favRemoteToggle" class="fav-remote-toggle" type="button" aria-expanded="false" aria-controls="favRemoteBody">★ 즐겨찾기</button>
+  <div id="favRemoteBody" class="fav-remote-body hidden">
+    <div class="fav-remote-head">
+      <span class="fav-remote-title">즐겨찾기</span>
+      <button id="favRemoteFold" class="btn btn-ghost btn-sm" type="button">접기</button>
+    </div>
+    <div id="favRemoteList" class="fav-remote-list"></div>
+    <p id="favRemoteEmpty" class="fav-remote-empty">아직 즐겨찾기가 없어요. 타일 아래 ★를 눌러 추가하세요.</p>
   </div>
 </div>
 
@@ -249,6 +265,6 @@ try {
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script src="assets/app.js?v=20261207-trunk4"></script>
+<script src="assets/app.js?v=20261208-remote"></script>
 </body>
 </html>
