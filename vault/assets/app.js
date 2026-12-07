@@ -503,39 +503,61 @@ function fetchJson(path) {
 var TILE_CHUNKS = { 18: ['tiles-18a.json', 'tiles-18b.json'] };
 
 /* ---------- 트렁크 미러 (의상 탭) ----------
-   트렁크 복장을 Vault 타일로 복사해서 넣는 게 아니라, 트렁크 export 파일을
-   data/trunk-costume.json으로 복사해 두고 읽어서 보여주는 미러링이다.
+   트렁크 복장을 Vault 타일로 복사해서 넣는 게 아니라, 트렁크 Firestore
+   (flying-archive 프로젝트, atelierTiles 컬렉션)에서 직접 읽어 보여준다.
    미러 타일은 state.trunkTiles에만 두고 state.tiles[5]에는 안 넣는다 —
    그래야 편집·저장(overlay·tabs.json)이 Vault 타일 42개만 건드린다.
-   속옷(costume-underwear)은 미러링하지 않는다 (Don 결정 대기).
-   새로고침 방법: trunk-costume-all.json에서 costume-general만 골라
-   data/trunk-costume.json으로 다시 복사해 푸시하면 된다. */
+   속옷(sub === 'underwear')은 미러링하지 않는다 (Don 결정 대기).
+   트렁크에서 지우면 다음 로드 때 볼트에서도 사라진다 (실시간 미러). */
 var MIRROR_TAB_ID = 5;               // 의상 탭
 var TRUNK_MIRROR_ID_BASE = 900000;   // 미러 타일 id 범위 (Vault 타일 390~431과 겹치지 않음)
-var TRUNK_MIRROR_FILE = 'data/trunk-costume.json';
-function trunkToTile(t, i) {
+var TRUNK_FIREBASE_PROJECT = 'flying-archive';
+var TRUNK_FIREBASE_API_KEY = 'AIzaSyBuX6Ea9YiXwluzetmbhUC0RJ_h8UHk4Og';
+var TRUNK_FIRESTORE_URL = 'https://firestore.googleapis.com/v1/projects/' + TRUNK_FIREBASE_PROJECT + '/databases/(default)/documents/atelierTiles';
+function fsStr(fields, key) {
+  var v = fields && fields[key];
+  return (v && typeof v.stringValue === 'string') ? v.stringValue : '';
+}
+function trunkDocToTile(doc, i) {
+  var f = doc.fields || {};
+  var docId = (doc.name || '').split('/').pop() || ('doc' + i);
   return {
     id: TRUNK_MIRROR_ID_BASE + i + 1,
     tabId: MIRROR_TAB_ID,
-    name: t.name || t.source_id || '',
-    prompt: t.prompt || '',
+    name: fsStr(f, 'name') || docId,
+    prompt: fsStr(f, 'prompt') || '',
     uc: '',
     keyword: '',
     description: '',
-    grp: t.group || 'costume-general',
+    grp: 'costume-general',
     series: '',
     postCount: 0,
     thumb: '',
-    mirror: true
+    mirror: true,
+    trunkDocId: docId
   };
 }
 function loadTrunkMirror() {
   if (state.trunkLoaded) return Promise.resolve(state.trunkTiles || []);
-  return fetchJson(TRUNK_MIRROR_FILE).then(function (data) {
-    var arr = (data && Array.isArray(data.tiles)) ? data.tiles : (Array.isArray(data) ? data : []);
-    // 속옷은 파일에 들어 있어도 표시하지 않는다 (Don 결정 대기) — 이중 차단
-    var general = arr.filter(function (t) { return t.group === 'costume-general'; });
-    state.trunkTiles = general.map(trunkToTile);
+  var all = [];
+  var url = TRUNK_FIRESTORE_URL + '?pageSize=1000&key=' + TRUNK_FIREBASE_API_KEY;
+  function fetchPage(u) {
+    return fetch(u).then(function (r) {
+      if (!r.ok) throw new Error('Firestore HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      (d.documents || []).forEach(function (doc) { all.push(doc); });
+      if (d.nextPageToken) return fetchPage(TRUNK_FIRESTORE_URL + '?pageSize=1000&pageToken=' + encodeURIComponent(d.nextPageToken) + '&key=' + TRUNK_FIREBASE_API_KEY);
+    });
+  }
+  return fetchPage(url).then(function () {
+    // 의상(cat=outfit) 중 속옷(sub=underwear) 제외
+    all.sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
+    var general = all.filter(function (doc) {
+      var f = doc.fields || {};
+      return fsStr(f, 'cat') === 'outfit' && fsStr(f, 'sub') !== 'underwear';
+    });
+    state.trunkTiles = general.map(trunkDocToTile);
     state.trunkLoaded = true;
     return state.trunkTiles;
   }).catch(function (err) {
