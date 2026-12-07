@@ -2131,9 +2131,6 @@ function guideUpdateToolbar(){
   $('guideDirtyMark').hidden = !(guideEditMode && guideDirty);
   $('guideEditHint').hidden = !guideEditMode;
   $('guideAddBtn').hidden = !guideEditMode;
-  $('guideLegendHint').textContent = guideEditMode
-    ? "표에서 이름·태그·위치·설명을 고치세요. 자르는 높이는 숫자나 슬라이더로 조절합니다."
-    : "샷 이름 · Danbooru 태그 · 자르는 위치 — 누르면 태그가 복사됩니다.";
 }
 function guideSetEditMode(m){
   guideEditMode = m;
