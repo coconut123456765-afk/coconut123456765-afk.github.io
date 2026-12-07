@@ -568,8 +568,9 @@ code { background: var(--plate3); padding: 1px 5px; border-radius: 4px; font-siz
   padding: 7px 10px 3px; letter-spacing: 0.02em;
 }
 
-/* 구도·앵글 안내 — 도면 왼쪽(작게) + 안내표 오른쪽 나란히 (2026-12-08 Don 요청: 세로로 길어서 화면을 너무 가림) */
-.guide-layout { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 12px; align-items: start; }
+/* 구도·앵글 안내 — 도면 왼쪽 + 안내표 오른쪽 나란히 (2026-12-08 Don 요청: 세로로 길어서 화면을 너무 가림).
+   도면은 기존보다 조금만 작게, 표는 도면보다 좁게 (2026-12-08 Don 정정: 420px은 너무 작음). */
+.guide-layout { display: grid; grid-template-columns: 11fr 9fr; gap: 12px; align-items: start; }
 .guide-layout .guide-card { margin-bottom: 0; }
 @media (max-width: 900px) {
   .guide-layout { grid-template-columns: 1fr; }
