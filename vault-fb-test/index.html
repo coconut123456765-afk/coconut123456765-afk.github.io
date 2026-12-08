@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark" data-tilesize="small">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vault:Don</title>
+<link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/x4eukv2d/image/upload/w_192,h_192,c_pad,b_transparent/vault-logo-brass.png">
+<link rel="apple-touch-icon" sizes="180x180" href="https://res.cloudinary.com/x4eukv2d/image/upload/w_192,h_192,c_pad,b_transparent/vault-logo-brass.png">
+<meta property="og:title" content="Vault:Don">
+<meta property="og:description" content="Don의 프롬프트 보관함">
+<meta property="og:image" content="https://res.cloudinary.com/x4eukv2d/image/upload/v1796552814/vault-logo-brass-og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+/* 첫 페인트 전에 타일 크기를 확정한다 (localStorage 저장값, 없거나 잘못된 값이면 작게).
+   2026-12-06: 기본 타일 크기를 보통→작게로 바꿈. 예전 기본값(보통)이 저장돼 있던
+   브라우저도 한 번만 작게로 옮긴다 (이후 직접 고른 크기는 그대로 유지).
+   이 스크립트가 없으면 첫 진입 시 크기가 정해지기 전에 기본 격자로 한 번 그려졌다가
+   init()에서 바뀌어, 잠깐 크기가 어긋나 보일 수 있다. */
+try {
+  if (!localStorage.getItem('vault-tilesize-v2') && localStorage.getItem('vault-tilesize') === 'medium') {
+    localStorage.setItem('vault-tilesize', 'small');
+  }
+  localStorage.setItem('vault-tilesize-v2', '1');
+  var _ts = localStorage.getItem('vault-tilesize');
+  document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="assets/app.css?v=20261208-remote7">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-dial" aria-hidden="true"></span>
+      <span class="brand-name">VAULT<span class="brand-don">:DON</span></span>
+      <span class="brand-sub">프롬프트 보관함</span>
+    </div>
+    <div class="global-search">
+      <input id="globalSearch" type="search" placeholder="전체 탭에서 검색" autocomplete="off" aria-label="전체 검색">
+      <span id="preloadState" class="preload-state" title="전체 데이터 미리 불러오기 상태">불러오는 중…</span>
+    </div>
+    <div class="top-actions">
+      <span id="headerCounts" class="header-counts" title="탭 · 타일 개수"></span>
+      <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="테마 전환">☀ 라이트</button>
+      <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">⚙ 설정</button>
+    </div>
+  </div>
+  <div class="hazard" aria-hidden="true"></div>
+</header>
+
+<main>
+  <!-- 구도·앵글 안내 패널 (숏컷) — 2026-12-07 Don 결정: 사이트 맨 위 접이식 네비게이션 패널.
+       접힌 상태가 기본. 도면·표·터치 복사·편집 모드는 guide-framing-draft.html 원본 그대로.
+       프리셋은 이 브라우저 localStorage(vault-framing-preset)에 저장. -->
+  <section id="guidePanel" class="guide-panel" aria-label="구도·앵글 안내">
+    <button id="guideToggle" class="guide-toggle" type="button" aria-expanded="false" aria-controls="guideBody">
+      <span id="guideToggleArrow" class="guide-toggle-arrow" aria-hidden="true">▸</span>
+      <span class="guide-toggle-title">구도·앵글 안내</span>
+      <span class="guide-toggle-sub">프레이밍 숏컷 — 사람 전신 도면으로 자르는 위치 확인</span>
+    </button>
+    <div id="guideBody" class="guide-body" hidden>
+      <div class="guide-toolbar">
+        <button id="guideEditToggle" class="btn btn-ghost" type="button">편집</button>
+        <button id="guideSaveBtn" class="btn btn-brass" type="button" hidden>저장</button>
+        <button id="guideResetBtn" class="btn btn-ghost" type="button" hidden>원래대로</button>
+        <button id="guideDoneBtn" class="btn btn-ghost" type="button" hidden>편집 완료</button>
+        <span id="guideDirtyMark" class="guide-dirty" hidden>● 저장 안 됨</span>
+      </div>
+      <p id="guideEditHint" class="hint" hidden>편집 모드 — 표에서 이름·태그·위치·설명을 고치고, 자르는 높이를 조절하세요. 도면을 누르면 해당 행으로 이동합니다. 저장은 이 브라우저에 내 프리셋으로 남습니다.</p>
+      <div class="guide-layout">
+      <div class="guide-card">
+        <svg id="guideDiagram" viewBox="0 0 1000 700" role="img" aria-label="샷 프레이밍 안내 도면">
+          <g id="guideFigure" fill="#9aa0a8">
+            <ellipse cx="400" cy="74" rx="26" ry="32"/>
+            <rect x="392" y="100" width="16" height="16" rx="3"/>
+            <path d="M392 112 L408 112 L452 130 C446 180 436 240 432 292 L442 340 L358 340 L368 292 C364 240 354 180 348 130 Z"/>
+            <line x1="344" y1="140" x2="330" y2="326" stroke="#9aa0a8" stroke-width="15" stroke-linecap="round"/>
+            <line x1="456" y1="140" x2="470" y2="326" stroke="#9aa0a8" stroke-width="15" stroke-linecap="round"/>
+            <circle cx="329" cy="330" r="8"/>
+            <circle cx="471" cy="330" r="8"/>
+            <line x1="380" y1="342" x2="374" y2="618" stroke="#9aa0a8" stroke-width="17" stroke-linecap="round"/>
+            <line x1="420" y1="342" x2="426" y2="618" stroke="#9aa0a8" stroke-width="17" stroke-linecap="round"/>
+            <ellipse cx="370" cy="630" rx="13" ry="7"/>
+            <ellipse cx="430" cy="630" rx="13" ry="7"/>
+          </g>
+          <g id="guideFrames"></g>
+          <g id="guideRuler"></g>
+          <g id="guideCallouts"></g>
+        </svg>
+      </div>
+      <div class="guide-card">
+        <h2 class="guide-card-title">안내표</h2>
+        <div class="guide-table-scroll">
+          <table class="guide-table">
+            <thead id="guideLegendHead"></thead>
+            <tbody id="guideLegendBody"></tbody>
+          </table>
+        </div>
+        <button id="guideAddBtn" class="btn guide-add-row" type="button" hidden>+ 프레이밍 추가</button>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="tabbar" aria-label="탭">
+    <div id="tabStrip" class="tab-strip" role="tablist"></div>
+    <div class="tabbar-side">
+      <button id="addTabBtn" class="tab-add" type="button" title="새 탭 추가">+ 탭 추가</button>
+      <button id="moreBtn" class="btn btn-ghost" type="button" aria-haspopup="true" aria-expanded="false">더보기 ▾</button>
+      <button id="reorderBtn" class="btn btn-ghost" type="button" aria-pressed="false" title="탭 순서를 드래그로 변경">↕ 탭 순서</button>
+    </div>
+    <div id="moreMenu" class="more-menu hidden" role="menu"></div>
+  </nav>
+
+  <section class="toolbar">
+    <div class="tab-info">
+      <span id="tabInfoText" class="tab-info-text"></span>
+      <span class="tab-info-actions">
+        <button id="mirrorRefreshBtn" class="btn btn-ghost btn-sm" type="button" title="트렁크에서 미러를 다시 받아옵니다" style="display:none">미러 새로고침</button>
+        <button id="renameTabBtn" class="btn btn-ghost btn-sm" type="button">이름 변경</button>
+        <button id="deleteTabBtn" class="btn btn-ghost btn-sm btn-danger-text" type="button">탭 삭제</button>
+      </span>
+    </div>
+    <div class="toolbar-row">
+      <input id="tabSearch" type="search" placeholder="이름·태그 검색" autocomplete="off" aria-label="탭 내 검색">
+      <button id="catEditBtn" class="btn btn-ghost btn-sm" type="button" title="카테고리 이름 변경·순서 변경">카테고리 편집</button>
+      <button id="addTileBtn" class="btn btn-brass" type="button">＋ 타일 추가</button>
+    </div>
+    <div id="chipRow" class="chip-row" aria-label="필터"></div>
+    <div id="statusLine" class="status-line"></div>
+  </section>
+
+  <section id="globalResults" class="hidden" aria-label="전체 검색 결과">
+    <h2 id="globalTitle" class="section-title"></h2>
+    <div id="globalGrid" class="tile-grid"></div>
+    <div class="more-wrap"><button id="globalMoreBtn" class="btn btn-plate" type="button">더 보기</button></div>
+  </section>
+
+  <section id="tabView" aria-label="타일 목록">
+    <div id="tileGrid" class="tile-grid"></div>
+    <div class="more-wrap"><button id="tabMoreBtn" class="btn btn-plate" type="button">더 보기</button></div>
+    <p id="emptyState" class="empty-state hidden">빈 칸 — 이 탭에는 아직 타일이 없습니다.</p>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <span>Vault:Don</span> · <span id="footerCounts">탭 19개 · 타일 37,628개</span>
+</footer>
+
+<!-- 상세 보기 모달 -->
+<div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailName">
+  <div class="modal-card">
+    <button class="modal-close" type="button" data-close="detailModal" aria-label="닫기">✕</button>
+    <div id="detailThumbWrap" class="detail-thumb-wrap"><img id="detailThumb" class="detail-thumb hidden" alt="" loading="eager"></div>
+    <h2 id="detailName" class="detail-name"></h2>
+    <dl class="detail-meta">
+      <div><dt>그룹</dt><dd id="detailGrp"></dd></div>
+      <div><dt>시리즈</dt><dd id="detailSeries"></dd></div>
+      <div><dt>키워드</dt><dd id="detailKeyword"></dd></div>
+      <div><dt>설명</dt><dd id="detailDesc"></dd></div>
+      <div><dt>게시물 수</dt><dd id="detailPost"></dd></div>
+    </dl>
+    <label class="field-label" for="detailPrompt">프롬프트</label>
+    <textarea id="detailPrompt" readonly rows="4"></textarea>
+    <div class="btn-row btn-col">
+      <button id="copyPromptBtn" class="btn btn-brass" type="button">프롬프트 복사</button>
+      <button id="copyUcBtn" class="btn btn-plate hidden" type="button">네거티브 복사</button>
+    </div>
+    <label id="detailUcLabel" class="field-label hidden" for="detailUc">네거티브 (uc)</label>
+    <textarea id="detailUc" readonly rows="2" class="hidden"></textarea>
+    <div class="btn-row">
+      <button id="favDetailBtn" class="btn btn-plate" type="button">☆ 즐겨찾기</button>
+      <button id="editTileBtn" class="btn btn-plate" type="button">수정</button>
+      <button id="deleteTileBtn" class="btn btn-danger" type="button">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 즐겨찾기 리모콘 — 자주 쓰는 타일을 옆 여백에 고정해두고 탭하면 프롬프트 복사.
+     접힌 상태가 기본. 펼치면 즐겨찾기 목록, 접기 버튼으로 다시 접는다.
+     즐겨찾기는 이 브라우저 localStorage(vault-favorites-v1)에 저장. -->
+<div id="favRemote" class="fav-remote open" aria-label="즐겨찾기 리모콘">
+  <button id="favRemoteToggle" class="fav-remote-toggle" type="button" aria-expanded="true" aria-controls="favRemoteBody">★ 즐겨찾기</button>
+  <div id="favRemoteBody" class="fav-remote-body">
+    <div class="fav-remote-head">
+      <span class="fav-remote-title">즐겨찾기</span>
+      <span class="fav-remote-head-btns">
+        <button id="favRemoteSide" class="btn btn-ghost btn-sm" type="button" title="왼쪽/오른쪽으로 옮기기">⇄</button>
+        <button id="favRemoteFold" class="btn btn-ghost btn-sm" type="button">접기</button>
+      </span>
+    </div>
+    <div id="favRemoteList" class="fav-remote-list"></div>
+    <p id="favRemoteEmpty" class="fav-remote-empty">아직 즐겨찾기가 없어요. 타일 아래 ★를 눌러 추가하세요.</p>
+  </div>
+</div>
+
+<!-- 라이트박스 (상세 이미지 크게 보기, w_1600) -->
+<div id="lightboxModal" class="modal lightbox hidden" role="dialog" aria-modal="true" aria-label="이미지 크게 보기">
+  <button class="modal-close lightbox-close" type="button" data-close="lightboxModal" aria-label="닫기">✕</button>
+  <img id="lightboxImg" class="lightbox-img" alt="" loading="eager">
+</div>
+
+<!-- 타일 추가/수정 모달 -->
+<div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+  <div class="modal-card">
+    <button class="modal-close" type="button" data-close="editModal" aria-label="닫기">✕</button>
+    <h2 id="editTitle" class="modal-title">타일 추가</h2>
+    <form id="editForm">
+      <label class="field-label" for="fName">이름 *</label>
+      <input id="fName" required maxlength="200">
+      <label class="field-label" for="fGrp">그룹</label>
+      <input id="fGrp" maxlength="100" placeholder="예: 최애 / 무표정">
+      <label class="field-label" for="fPrompt">프롬프트 *</label>
+      <textarea id="fPrompt" required rows="4"></textarea>
+      <label class="field-label" for="fUc">네거티브 (uc)</label>
+      <textarea id="fUc" rows="2"></textarea>
+      <label class="field-label" for="fThumbFile">썸네일 이미지</label>
+      <p class="hint">정사각형으로 자동 크롭 · 384×384 JPEG 품질 85 · 메타데이터 제거 · Cloudinary에 바로 업로드</p>
+      <input id="fThumbFile" type="file" accept="image/*">
+      <img id="thumbPreview" class="thumb-preview hidden" alt="썸네일 미리보기">
+      <p id="thumbInfo" class="hint"></p>
+      <button id="thumbRetryBtn" class="btn btn-plate hidden" type="button">업로드 다시 시도</button>
+      <div class="btn-row">
+        <button class="btn btn-brass" type="submit">저장</button>
+        <button class="btn btn-plate" type="button" data-close="editModal">취소</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 설정 모달 -->
+<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-card">
+    <button class="modal-close" type="button" data-close="settingsModal" aria-label="닫기">✕</button>
+    <h2 id="settingsTitle" class="modal-title">설정</h2>
+    <h3 class="modal-sub">타일 크기</h3>
+    <p class="hint">타일 크기를 바꾸면 격자 열 수와 타일 크기가 바로 바뀝니다. 탭 목록과 총괄 검색 결과에 모두 적용되고, 다시 열어도 유지됩니다.</p>
+    <div class="btn-row" role="group" aria-label="타일 크기">
+      <button id="sizeSmallBtn" class="btn size-btn" type="button" data-size="small" aria-pressed="true">작게</button>
+      <button id="sizeMediumBtn" class="btn size-btn" type="button" data-size="medium" aria-pressed="false">보통</button>
+      <button id="sizeLargeBtn" class="btn size-btn" type="button" data-size="large" aria-pressed="false">크게</button>
+    </div>
+    <hr class="sep">
+    <h3 class="modal-sub">저장 방식</h3>
+    <p class="hint">편집 내용은 Firebase에 바로 저장되고, 다른 기기에도 실시간으로 반영됩니다. 저장 버튼을 누를 필요가 없어요.</p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="assets/app.js?v=20261208-fb1"></script>
+</body>
+</html>
