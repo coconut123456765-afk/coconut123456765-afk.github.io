@@ -336,6 +336,32 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
   color: var(--muted); word-break: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* 바리에이션 — 타일 하나에 색·종류별 프롬프트를 담는다 (트렁크와 같은 방식).
+   타일: 본문 아래 색 버튼 행, 선택된 색은 황동. 상세 모달도 같은 버튼을 쓴다. */
+.tile-vars {
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px;
+  border-top: 2px solid var(--border); background: var(--plate-solid);
+}
+.tile-vars:empty { display: none; }
+.tile-var {
+  border: 1px solid var(--border); background: var(--plate1); color: var(--text);
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+  font-family: inherit; white-space: nowrap;
+}
+.tile-var:hover { border-color: var(--brass); color: var(--brass); }
+.tile-var:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+.tile-var.on { background: var(--brass); border-color: var(--brass); color: #16130a; font-weight: 700; }
+html[data-tilesize="small"] .tile-var { font-size: 11px; padding: 2px 7px; }
+.detail-vars { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.detail-vars:empty { display: none; }
+/* 편집 모달 바리에이션 입력 — 라벨(버튼 이름) + 프롬프트 + 삭제 */
+.var-toggle-row { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 12px 0 4px; cursor: pointer; }
+.var-toggle-row input[type="checkbox"] { width: auto; accent-color: var(--brass); }
+.var-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.var-row .var-label { flex: 1 1 30%; min-width: 0; }
+.var-row .var-prompt { flex: 2 1 60%; min-width: 0; }
+.var-row .var-del { flex: 0 0 auto; }
+.var-thumb-mark { flex: 0 0 auto; font-size: 11px; color: var(--brass); white-space: nowrap; }
 .more-wrap { text-align: center; padding: 8px 0 28px; }
 .empty-state { text-align: center; color: var(--muted); padding: 56px 16px; border: 2px dashed var(--border); border-radius: 3px; }
 

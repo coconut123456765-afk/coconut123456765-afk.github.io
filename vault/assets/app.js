@@ -86,6 +86,7 @@ var state = {
   editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
   pendingThumb: null,  // {key, dataUrl, size, note}
   detailTile: null,
+  variantSel: {},      // 바리에이션 선택 (세션 전용, 저장 안 함) — 'tabId:tileId' -> variant 인덱스
   _tabChunks: {},      // tabId -> {chunkKey: 타일 배열} (RTDB 청크 병합용)
   _tabLoading: {},     // tabId -> Promise (최초 로드 진행 중)
   _tabListening: {},   // tabId -> true (RTDB 리스너 연결됨)
@@ -358,10 +359,91 @@ function isSubsequence(needle, hay) {
 /* 한 토큰이 한 필드 텍스트에 닿는지 — 타일별 검색 인덱스(WeakMap 캐시)로 반복 계산 방지.
    필드를 '|'로 이어붙인 단일 문자열로 검사해 indexOf 횟수를 줄인다. */
 var searchCache = new WeakMap();
+/* ---------- 바리에이션 ----------
+   타일 하나에 색·종류별 프롬프트를 여러 개 담는다 (트렁크와 같은 방식).
+   데이터: tile.variants = [{label, prompt}] — label은 버튼에 보이는 이름(예: '핑크색'),
+   prompt는 그 색의 프롬프트(예: 'pink babydoll'). 미러 타일에는 variants가 없다.
+   선택은 세션 전용(state.variantSel)이고 저장하지 않는다 — 타일을 누르면 선택한
+   바리에이션의 프롬프트가 복사되고, 고르지 않으면 기본 프롬프트가 복사된다. */
+function tileVariants(tile) {
+  if (!tile || !Array.isArray(tile.variants)) return [];
+  return tile.variants.filter(function (v) {
+    return v && typeof v.prompt === 'string' && v.prompt.trim() !== '';
+  });
+}
+function variantKey(tile) { return (tile.tabId != null ? tile.tabId : '') + ':' + tile.id; }
+/* 현재 선택된 바리에이션 인덱스 (-1 = 기본 프롬프트). */
+function activeVariantIdx(tile) {
+  var vs = tileVariants(tile);
+  if (!vs.length) return -1;
+  var i = state.variantSel[variantKey(tile)];
+  return (typeof i === 'number' && i >= 0 && i < vs.length) ? i : -1;
+}
+/* 지금 복사해야 할 프롬프트 — 선택한 바리에이션이 있으면 그 프롬프트, 없으면 기본. */
+function activePrompt(tile) {
+  var vs = tileVariants(tile);
+  var i = activeVariantIdx(tile);
+  return i >= 0 ? vs[i].prompt : (tile.prompt || '');
+}
+/* 지금 보여야 할 썸네일 키 — 선택한 바리에이션에 썸네일이 있으면 그걸, 없으면 기본 썸네일.
+   (합칠 때 지워지는 타일의 수동 썸네일을 바리에이션에 붙여서 살리는 용도) */
+function displayThumb(tile) {
+  var vs = tileVariants(tile);
+  var i = activeVariantIdx(tile);
+  if (i >= 0 && vs[i].thumb) return vs[i].thumb;
+  return tile.thumb || '';
+}
+function setActiveVariant(tile, idx) {
+  var k = variantKey(tile);
+  if (idx < 0) delete state.variantSel[k];
+  else state.variantSel[k] = idx;
+}
+/* 검색용 바리에이션 텍스트 (라벨 + 프롬프트) — 합친 타일도 색으로 찾을 수 있게. */
+function variantSearchText(tile) {
+  return tileVariants(tile).map(function (v) { return (v.label || '') + ' ' + v.prompt; }).join(' ');
+}
+/* 타일과 상세 모달의 바리에이션 표시를 현재 선택에 맞춘다 (전체 다시 그리기 없이). */
+function syncVariantUI(tile) {
+  var active = activeVariantIdx(tile);
+  document.querySelectorAll('.tile[data-tile-id="' + tile.id + '"][data-tab-id="' + (tile.tabId != null ? tile.tabId : '') + '"]').forEach(function (wrap) {
+    wrap.querySelectorAll('.tile-var').forEach(function (b) {
+      b.classList.toggle('on', Number(b.dataset.vi) === active);
+    });
+    var img = wrap.querySelector('.tile-thumb');
+    if (img && !tile.imgData) {
+      var dt = displayThumb(tile);
+      if (dt) img.src = cloudinaryUrl(dt, 400);
+    }
+    var p = wrap.querySelector('.tile-prompt');
+    if (p) p.textContent = activePrompt(tile);
+  });
+  if (state.detailTile && state.detailTile.tabId === tile.tabId && state.detailTile.id === tile.id) {
+    renderDetailVariants(tile);
+    $('detailPrompt').value = activePrompt(tile);
+    setThumbInto($('detailThumb'), $('detailThumbWrap'), tile);
+  }
+}
+/* 상세 모달의 바리에이션 버튼을 그린다. */
+function renderDetailVariants(tile) {
+  var box = $('detailVariants');
+  if (!box) return;
+  var vs = tileVariants(tile);
+  var active = activeVariantIdx(tile);
+  box.innerHTML = vs.map(function (v, i) {
+    return '<button type="button" class="tile-var' + (i === active ? ' on' : '') + '" data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
+  }).join('');
+  box.querySelectorAll('.tile-var').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setActiveVariant(tile, Number(b.dataset.vi));
+      syncVariantUI(tile);
+    });
+  });
+}
 function getSearchIndex(tile) {
   var idx = searchCache.get(tile);
   if (idx) return idx;
-  var fields = [tile.name, tile.prompt, tile.keyword, tile.description, tile.series, deriveSeries(tile)];
+  var fields = [tile.name, tile.prompt, tile.keyword, tile.description, tile.series, deriveSeries(tile), variantSearchText(tile)];
   idx = {
     norm: fields.map(function (f) { return norm(f); }).join('|'),
     norms: fields.map(function (f) { return norm(f); }),
@@ -473,6 +555,7 @@ function scoreTile(tile, query) {
     if (norm(tile.name).indexOf(tok) !== -1) score += 10;
     else if (norm(tile.keyword).indexOf(tok) !== -1) score += 6;
     else if (norm(tile.prompt).indexOf(tok) !== -1) score += 4;
+    else if (norm(variantSearchText(tile)).indexOf(tok) !== -1) score += 4;
     else score += 1;
   });
   return score;
@@ -1183,8 +1266,13 @@ function tileThumbError(img) {
    최애 탭(19)만 예외: 프로토타입과 동일하게 그룹 칩 + 그룹 첫 글자(최/장/단)를 쓴다.
    다른 탭은 이름 초성 규칙을 유지한다 (프로토타입 증거가 최애 타일에만 있음). */
 function tileHtml(tile) {
-  var key = tile.thumb || '';
   var imgData = tile.imgData || '';
+  // 바리에이션: 선택된 색의 프롬프트를 미리보기·복사에 쓴다 (기본은 기본 프롬프트)
+  var vs = tileVariants(tile);
+  var active = activeVariantIdx(tile);
+  var showPrompt = activePrompt(tile);
+  // 선택된 바리에이션에 썸네일이 있으면 그걸 보여준다 (없으면 기본 썸네일)
+  var key = displayThumb(tile);
   var body = '';
   if (imgData) {
     body = '<span class="tile-media"><img class="tile-thumb" src="' + esc(imgData) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
@@ -1197,13 +1285,13 @@ function tileHtml(tile) {
       (tile.grp ? '<span class="tile-grp">' + esc(tile.grp) + '</span>' : '') +
       '<span class="tile-cho">' + esc((tile.grp || '').charAt(0) || firstChoseong(tile.name)) + '</span>' +
       '<span class="tile-title">' + esc(tile.name) + '</span>' +
-      (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
+      (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
       '</span></span>';
   } else {
     body = '<span class="tile-media"><span class="tile-noimg">' +
       '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
       '<span class="tile-title">' + esc(tile.name) + '</span>' +
-      (tile.prompt ? '<span class="tile-prompt">' + esc(tile.prompt) + '</span>' : '') +
+      (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
       '</span></span>';
   }
   // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
@@ -1218,10 +1306,15 @@ function tileHtml(tile) {
       '<button type="button" class="tile-act danger" data-act="del">삭제</button>' : ''));
   var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
   var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
+  // 바리에이션 버튼 행 — 누르면 그 색이 선택되고 타일 클릭 시 그 프롬프트가 복사된다
+  var varsHtml = vs.length ? '<div class="tile-vars">' + vs.map(function (v, i) {
+    return '<button type="button" class="tile-var' + (i === active ? ' on' : '') + '" data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
+  }).join('') + '</div>' : '';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-fav' + favOn + '" title="즐겨찾기">' + favStar + '</button>' +
     '<button type="button" class="tile-body">' + body + '</button>' +
+    varsHtml +
     '<div class="tile-foot">' + foot + '</div>' +
     '<span class="copy-badge hidden">복사됨</span></div>';
 }
@@ -1259,8 +1352,17 @@ function wireTiles(gridEl, tilesOf) {
     if (!tile) return;
     var body = wrap.querySelector('.tile-body');
     if (body) body.addEventListener('click', function () {
-      copyText(tile.prompt || '', '프롬프트를 복사했어요');
+      copyText(activePrompt(tile), '프롬프트를 복사했어요');
       flashCopy(wrap);
+    });
+    // 바리에이션 버튼 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다.
+    // 누르면 그 색이 선택되고, 미리보기·복사 프롬프트가 그 색으로 바뀐다.
+    wrap.querySelectorAll('.tile-var').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        setActiveVariant(tile, Number(b.dataset.vi));
+        syncVariantUI(tile);
+      });
     });
     // 왼쪽 위 즐겨찾기 별 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다
     var favBtn = wrap.querySelector('.tile-fav');
@@ -1628,7 +1730,7 @@ function refreshGlobalIfVisible() {
    둘 중 어느 쪽이 먼저 와도 이미지가 보인다. 실패하면 영역을 숨긴다. */
 function setThumbInto(imgEl, wrapEl, tile) {
   var imgData = tile.imgData || '';
-  var key = tile.thumb || '';
+  var key = displayThumb(tile);
   if (!imgData && !key) { wrapEl.classList.add('hidden'); return; }
   wrapEl.classList.remove('hidden');
   var url = imgData || cloudinaryUrl(key, 800);
@@ -1656,7 +1758,8 @@ function openDetail(tile) {
   $('detailKeyword').textContent = tile.keyword || '—';
   $('detailDesc').textContent = tile.description || '—';
   $('detailPost').textContent = tile.postCount ? tile.postCount.toLocaleString() + '개' : '—';
-  $('detailPrompt').value = tile.prompt || '';
+  $('detailPrompt').value = activePrompt(tile);
+  renderDetailVariants(tile);
   var hasUc = !!(tile.uc && tile.uc.trim());
   $('copyUcBtn').classList.toggle('hidden', !hasUc);
   $('detailUc').classList.toggle('hidden', !hasUc);
@@ -1681,6 +1784,55 @@ function fallbackCopy(text) {
   document.body.removeChild(ta);
 }
 
+/* ---------- 편집: 바리에이션 ---------- */
+/* 바리에이션 입력 행 하나 — 라벨(버튼 이름) + 프롬프트 + 삭제 버튼.
+   썸네일이 붙은 바리에이션은 data-thumb으로 간직한다 (편집해도 안 사라지게).
+   썸네일 업로드 UI는 아직 없음 — 합칠 때 붙인 썸네일만 유지한다. */
+function variantRowHtml(v) {
+  var thumb = (v && v.thumb) ? String(v.thumb) : '';
+  return '<div class="var-row"' + (thumb ? ' data-thumb="' + esc(thumb) + '"' : '') + '>' +
+    '<input type="text" class="var-label" maxlength="40" placeholder="색 이름 (예: 핑크색)" value="' + esc(v && v.label || '') + '">' +
+    '<input type="text" class="var-prompt" maxlength="300" placeholder="프롬프트 (예: pink babydoll)" value="' + esc(v && v.prompt || '') + '">' +
+    (thumb ? '<span class="var-thumb-mark" title="' + esc(thumb) + '">썸네일 있음</span>' : '') +
+    '<button type="button" class="btn btn-plate btn-sm var-del" title="이 바리에이션 지우기">✕</button></div>';
+}
+function addVariantRow(label, prompt, thumb) {
+  var list = $('variantsList');
+  if (!list) return;
+  var tmp = document.createElement('div');
+  tmp.innerHTML = variantRowHtml({ label: label || '', prompt: prompt || '', thumb: thumb || '' });
+  var row = tmp.firstChild;
+  row.querySelector('.var-del').addEventListener('click', function () { row.remove(); });
+  list.appendChild(row);
+}
+function setVariantsSection(variants) {
+  var on = $('fVariantsOn');
+  var list = $('variantsList');
+  var addBtn = $('variantsAddBtn');
+  if (!on || !list || !addBtn) return;
+  on.checked = Array.isArray(variants) && variants.length > 0;
+  list.innerHTML = '';
+  (Array.isArray(variants) ? variants : []).forEach(function (v) { addVariantRow(v.label, v.prompt, v.thumb); });
+  list.classList.toggle('hidden', !on.checked);
+  addBtn.classList.toggle('hidden', !on.checked);
+}
+/* 편집 모달에서 바리에이션을 읽는다. 토글이 꺼져 있으면 null.
+   프롬프트가 빈 행은 버리고, 라벨이 비면 프롬프트를 라벨로 쓴다.
+   행에 붙은 썸네일(data-thumb)은 그대로 간직한다. */
+function collectVariants() {
+  var on = $('fVariantsOn');
+  if (!on || !on.checked) return null;
+  var out = [];
+  document.querySelectorAll('#variantsList .var-row').forEach(function (row) {
+    var label = row.querySelector('.var-label').value.trim();
+    var prompt = row.querySelector('.var-prompt').value.trim();
+    if (!prompt) return;
+    var v = { label: label || prompt, prompt: prompt };
+    if (row.dataset.thumb) v.thumb = row.dataset.thumb;
+    out.push(v);
+  });
+  return out;
+}
 /* ---------- 편집 ---------- */
 function openEdit(tile) {
   if (!requireAuth()) return;
@@ -1692,6 +1844,7 @@ function openEdit(tile) {
   $('fGrp').value = tile ? tile.grp || '' : '';
   $('fPrompt').value = tile ? tile.prompt || '' : '';
   $('fUc').value = tile ? tile.uc || '' : '';
+  setVariantsSection(tile && Array.isArray(tile.variants) ? tile.variants : []);
   $('fThumbFile').value = '';
   $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb + ' (Cloudinary, 새 파일을 고르면 교체됩니다)' : '';
   $('thumbPreview').classList.add('hidden');
@@ -1721,6 +1874,11 @@ function saveEdit(e) {
   tile.grp = $('fGrp').value.trim();
   tile.prompt = prompt;
   tile.uc = $('fUc').value.trim();
+  // 바리에이션: 켜져 있고 유효한 행이 있으면 저장, 아니면 타일에서 뺀다.
+  // 기본 프롬프트는 그대로 둔다 (비우지 않는다).
+  var _variants = collectVariants();
+  if (_variants && _variants.length) tile.variants = _variants;
+  else delete tile.variants;
   // 설명·키워드·시리즈는 모달에서 빼되, 타일 데이터의 기존 값은 그대로 둔다
   // (상세 표시·검색용으로 계속 쓰인다 — 여기서 덮어쓰지 않는다)
   if (state.pendingThumb) {
@@ -2094,6 +2252,13 @@ function init() {
   });
   $('deleteTileBtn').addEventListener('click', deleteTile);
   $('editForm').addEventListener('submit', saveEdit);
+  // 바리에이션 편집 — 토글을 켜면 입력 행이 보이고, 끄면 숨긴다 (값은 저장 때만 읽는다)
+  $('fVariantsOn').addEventListener('change', function () {
+    var on = $('fVariantsOn').checked;
+    $('variantsList').classList.toggle('hidden', !on);
+    $('variantsAddBtn').classList.toggle('hidden', !on);
+  });
+  $('variantsAddBtn').addEventListener('click', function () { addVariantRow('', ''); });
   function tryCloudinaryUpload() {
     var entry = state.pendingThumb;
     if (!entry || entry.uploaded) return;
