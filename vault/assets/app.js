@@ -1,11 +1,19 @@
-/* Vault:Don — 바닐라 JS, 외부 의존 없음. 데이터는 data/*.json에서만 읽음. */
+/* Vault:Don — 바닐라 JS + Firebase RTDB. 데이터는 Firebase(vault-don)에서 읽고 쓴다.
+   깃헙 파일(data/*.json)은 백업으로만 남기고, 앱은 깃헙에 저장하지 않는다. */
 'use strict';
 
-var OWNER = 'coconut123456765-afk';
-var REPO = 'coconut123456765-afk.github.io';
-var BRANCH = 'main';
-var OVERLAY_KEY = 'vault-overlay-v1';
-var PAT_KEY = 'vault-pat';
+/* ---------- Firebase (vault-don 프로젝트, RTDB asia-southeast1) ----------
+   웹 클라이언트용 공개 구성 (브라우저 코드에 넣는 키 — 보안은 RTDB 규칙이 맡는다).
+   RTDB는 테스트 모드(이관 중)이며, 이관 완료 후 Don만 쓸 수 있게 규칙을 잠근다. */
+var FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyCTiaaUC7OMdPlkqU__Fzm_c6yOZRn1ljQ',
+  authDomain: 'vault-don.firebaseapp.com',
+  databaseURL: 'https://vault-don-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'vault-don',
+  storageBucket: 'vault-don.firebasestorage.app',
+  messagingSenderId: '159008129928',
+  appId: '1:159008129928:web:0c82409fc81e6ac7a3f03d'
+};
 var THEME_KEY = 'vault-theme';
 var TILESIZE_KEY = 'vault-tilesize';
 var CLOUD_NAME = 'x4eukv2d';
@@ -75,10 +83,13 @@ var state = {
   globalResults: [],
   reorderMode: false,
   catEdit: false,      // 카테고리(그룹) 편집 모드 — 이름 변경·순서 변경
-  overlay: null,       // {baseVersion, changedTabs, tabOrder, thumbs, groupOrder}
   editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
   pendingThumb: null,  // {key, dataUrl, size, note}
   detailTile: null,
+  _tabChunks: {},      // tabId -> {chunkKey: 타일 배열} (RTDB 청크 병합용)
+  _tabLoading: {},     // tabId -> Promise (최초 로드 진행 중)
+  _tabListening: {},   // tabId -> true (RTDB 리스너 연결됨)
+  _tabsReady: false,   // tabs 스냅샷 초기 로드 완료
   trunkTiles: [],      // 트렁크 미러 타일 (의상 탭 표시용, 저장 대상 아님)
   trunkLoaded: false,  // 미러 파일 로드 완료 여부
   mirrorSource: 'none', // 미러 출처: live(직접 받음) · cache(저장본) · stale(오래된 저장본) · none(없음)
@@ -514,155 +525,144 @@ function seriesChips(tiles) {
 }
 
 /* ---------- 오버레이 ---------- */
-function loadOverlay() {
-  try {
-    var raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return null;
-    var o = JSON.parse(raw);
-    if (!o || typeof o !== 'object') return null;
-    o.changedTabs = o.changedTabs || {};
-    o.thumbs = o.thumbs || {};
-    return o;
-  } catch (e) { return null; }
+/* ---------- Firebase 데이터 계층 ---------- */
+/* RTDB가 유일한 저장소다. 오버레이(localStorage 스테이징)는 깃헙 시절의 우회책이라
+   없앴다 — RTDB 값이 곧 진실이며, 낡은 오버레이가 새 데이터를 덮지 않는다.
+   모든 편집은 RTDB에 바로 쓴다 (도시처럼). */
+var fbApp = null;
+var fbDb = null;
+function fbInit() {
+  if (fbDb) return fbDb;
+  if (!window.firebase) throw new Error('Firebase SDK를 불러오지 못했어요');
+  if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+  fbApp = firebase.app();
+  fbDb = firebase.database();
+  return fbDb;
 }
-function saveOverlay() {
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
-  localStorage.setItem(OVERLAY_KEY, JSON.stringify(state.overlay));
-  if (overlayChangedCount() > 0) scheduleAutoSave();
+function fbRef(path) { return fbInit().ref(path); }
+/* RTDB 스냅샷 값을 타일 배열로 정규화한다 (없음·객체 → 배열). */
+function fbTilesArray(val) {
+  if (Array.isArray(val)) return val;
+  if (val && typeof val === 'object') {
+    return Object.keys(val).sort(function (a, b) { return Number(a) - Number(b); })
+      .map(function (k) { return val[k]; }).filter(function (t) { return t != null; });
+  }
+  return [];
 }
-function markTabChanged(tabId) {
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
-  state.overlay.changedTabs[String(tabId)] = JSON.parse(JSON.stringify(state.tiles[tabId] || []));
-  saveOverlay();
-  globalCache.clear();
-  updateSaveBtn();
+/* tabs 메타를 RTDB에 쓸 형태({dataVersion, tabs})로 만든다.
+   tileCount는 로드된 타일 수로 다시 계산한다 (못 불러온 탭은 기존 값 유지). */
+function buildTabsMeta() {
+  var tabs = state.tabOrder.map(function (id) { return tabById(id); }).filter(Boolean)
+    .map(function (t) {
+      var entry = { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount };
+      if (t.more) entry.more = true;
+      if (Array.isArray(t.groupOrder) && t.groupOrder.length) entry.groupOrder = t.groupOrder;
+      return entry;
+    });
+  return { dataVersion: state.dataVersion + 1, tabs: tabs };
 }
-function overlayChangedCount() {
-  if (!state.overlay) return 0;
-  var n = Object.keys(state.overlay.changedTabs || {}).length;
-  if (state.overlay.tabOrder) n += 1;
-  if (state.overlay.moreTabIds) n += 1;
-  if (state.overlay.deletedTabs) n += state.overlay.deletedTabs.length;
-  if (state.overlay.tabsMetaChanged) n += 1;
-  if (state.overlay.groupOrder && Object.keys(state.overlay.groupOrder).length) n += 1;
-  return n;
+/* 한 탭의 타일 배열을 updates 객체에 넣는다. 18번 탭은 18a/18b 두 청크로 나눈다. */
+function fbTileWrites(tabId, updates) {
+  var arr = state.tiles[tabId] || [];
+  if (TILE_CHUNKS[tabId]) {
+    var half = Math.ceil(arr.length / 2);
+    updates['vault/tiles/18a'] = arr.slice(0, half);
+    updates['vault/tiles/18b'] = arr.slice(half);
+  } else {
+    updates['vault/tiles/' + tabId] = arr;
+  }
 }
-function updateSaveBtn() {
-  var n = overlayChangedCount();
-  $('saveBtn').classList.toggle('hidden', n === 0);
-  $('saveCount').textContent = n ? '(' + n + ')' : '';
+function fbTileRemovals(tabId, updates) {
+  if (TILE_CHUNKS[tabId]) {
+    updates['vault/tiles/18a'] = null;
+    updates['vault/tiles/18b'] = null;
+  } else {
+    updates['vault/tiles/' + tabId] = null;
+  }
 }
-/* ---------- GitHub 자동 저장 ---------- */
-/* 편집이 생기면 잠시 뒤 GitHub에 자동 저장한다 (도시처럼).
-   PAT이 없으면 자동 저장을 안 하고 저장 버튼만 보여준다.
-   저장 중에 새 편집이 생기면 오버레이를 비우지 않고 다시 예약한다. */
-var autoSaveTimer = null;
-var autoSaving = false;
-function scheduleAutoSave() {
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(function () { autoSaveTimer = null; autoSaveToGitHub(); }, 5000);
+/* 변경을 RTDB에 한 번의 원자적 업데이트로 쓴다.
+   changedTabIds: 타일 배열도 함께 쓸 탭 id 목록 (메타만 바꿀 땐 []).
+   removedTabIds: RTDB에서 지울 탭 id 목록 (타일 노드 삭제).
+   dataVersion은 모든 변경마다 +1 한다 (깃헙 시절과 동일한 규칙).
+   쓰기는 직렬화한다 — 빠른 연속 편집에도 dataVersion이 꼬이지 않는다.
+   실패하면 2초 뒤 한 번 다시 시도하고, 그래도 안 되면 알린다. */
+var _persistChain = Promise.resolve();
+function persistToFirebase(changedTabIds, removedTabIds) {
+  var task = function () { return persistOnce(changedTabIds, removedTabIds); };
+  var p = _persistChain.then(task, task);
+  _persistChain = p.catch(function () {});
+  return p;
 }
-function autoSaveToGitHub() {
-  if (autoSaving) return;
-  if (!overlayChangedCount()) return;
-  var pat = localStorage.getItem(PAT_KEY) || '';
-  if (!pat) return; // PAT 없으면 수동 저장 버튼으로
-  var files = changedFiles();
-  if (!files.length) return;
-  autoSaving = true;
-  // 저장 시작 시점의 오버레이 지문 (저장 중 바뀐 게 있는지 나중에 비교)
-  var snapOverlay = state.overlay;
-  var snapChanged = {};
-  Object.keys((state.overlay && state.overlay.changedTabs) || {}).forEach(function (k) { snapChanged[k] = state.overlay.changedTabs[k]; });
-  var snapTabOrder = state.overlay && state.overlay.tabOrder;
-  var snapNewTabs = state.overlay && state.overlay.newTabs;
-  var snapDeleted = state.overlay && state.overlay.deletedTabs;
-  var snapMeta = state.overlay && state.overlay.tabsMetaChanged;
-  var snapGroupOrder = state.overlay && state.overlay.groupOrder;
-  var chain = Promise.resolve();
-  var done = [];
-  files.forEach(function (f) {
-    chain = chain.then(function () { return f.delete ? githubDeleteFile(pat, f) : githubPutFile(pat, f); }).then(function () { done.push(f.label); });
-  });
-  chain.then(function () {
-    autoSaving = false;
-    var unchanged = state.overlay === snapOverlay;
-    if (unchanged) {
-      var keys = Object.keys((state.overlay && state.overlay.changedTabs) || {});
-      var snapKeys = Object.keys(snapChanged);
-      if (keys.length !== snapKeys.length) unchanged = false;
-      else {
-        for (var i = 0; i < snapKeys.length; i++) {
-          if (state.overlay.changedTabs[snapKeys[i]] !== snapChanged[snapKeys[i]]) { unchanged = false; break; }
-        }
-      }
-      if (unchanged && (state.overlay.tabOrder !== snapTabOrder || state.overlay.newTabs !== snapNewTabs || state.overlay.deletedTabs !== snapDeleted || state.overlay.tabsMetaChanged !== snapMeta || state.overlay.groupOrder !== snapGroupOrder)) unchanged = false;
-    }
-    if (unchanged) {
-      state.dataVersion = state.dataVersion + 1;
-      state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
-      saveOverlay();
-      updateSaveBtn();
-      toast('자동으로 GitHub에 저장했어요');
-      renderTabs();
-    } else {
-      // 저장 중에 새 편집이 생겼으니 그걸 다시 저장
-      updateSaveBtn();
-      scheduleAutoSave();
-    }
+function persistOnce(changedTabIds, removedTabIds) {
+  var meta = buildTabsMeta();
+  var updates = { 'vault/tabs': meta };
+  (changedTabIds || []).forEach(function (tabId) { fbTileWrites(tabId, updates); });
+  (removedTabIds || []).forEach(function (tabId) { fbTileRemovals(tabId, updates); });
+  function attempt() { return fbRef().update(updates); }
+  return attempt().catch(function () {
+    return new Promise(function (res) { setTimeout(res, 2000); }).then(attempt);
+  }).then(function () {
+    state.dataVersion = meta.dataVersion;
   }).catch(function (err) {
-    autoSaving = false;
-    toast('자동 저장에 실패했어요. GitHub에 저장 버튼을 눌러요. (' + (err.message || err) + ')');
+    toast('Firebase 저장에 실패했어요. 네트워크를 확인하고 다시 시도해 주세요. (' + (err && err.message || err) + ')');
+    throw err;
   });
 }
-function applyOverlay() {
-  var o = state.overlay;
-  if (!o) return;
-  // 삭제한 탭은 목록에서 뺀다 (저장 전 다시 열어도 반영되게)
-  (o.deletedTabs || []).forEach(function (id) {
-    state.tabs = state.tabs.filter(function (t) { return t.id !== id; });
-    state.tabOrder = state.tabOrder.filter(function (x) { return x !== id; });
-    delete state.tiles[id];
-    state.loadedTabs[id] = true; // 다시 받아오지 않음
+/* 타일 내용 변경 시 호출: 해당 탭 타일 + tabs 메타를 바로 RTDB에 쓴다. */
+function saveTabTiles(tabId) {
+  globalCache.clear();
+  return persistToFirebase([tabId], []);
+}
+/* 탭 메타(이름·순서·더보기·그룹 순서)만 바꿨을 때 호출. */
+function saveTabsMeta() {
+  return persistToFirebase([], []);
+}
+/* 탭이 사라졌을 때 로컬 상태·리스너를 정리한다. */
+function detachTabListeners(tabId) {
+  fbTileKeys(tabId).forEach(function (key) {
+    try { fbRef('vault/tiles/' + key).off('value'); } catch (e) {}
   });
-  // 탭 추가로 생긴 탭 복원
-  (o.newTabs || []).forEach(function (nt) {
-    if (!tabById(nt.id)) state.tabs.push({ id: nt.id, name: nt.name, tileCount: 0 });
+  state._tabListening[tabId] = false;
+}
+function cleanupTabState(tabId) {
+  detachTabListeners(tabId);
+  delete state.tiles[tabId];
+  delete state.loadedTabs[tabId];
+  delete state._tabLoading[tabId];
+  delete state._tabChunks[tabId];
+}
+/* RTDB tabs 스냅샷을 로컬 상태에 반영한다 (초기 로드 + 다른 기기 변경 실시간 반영).
+   사라진 탭은 로컬에서도 정리한다. 초기화가 끝난 뒤의 변경이면 화면을 다시 그린다. */
+function applyTabsSnapshot(meta) {
+  var tabs = (meta && Array.isArray(meta.tabs)) ? meta.tabs : [];
+  var prevActive = state.activeTabId;
+  var prevIds = {};
+  state.tabs.forEach(function (t) { prevIds[t.id] = 1; });
+  state.dataVersion = (meta && meta.dataVersion) || 1;
+  state.tabs = tabs;
+  state.tabOrder = tabs.map(function (t) { return t.id; });
+  Object.keys(prevIds).forEach(function (id) {
+    if (!tabById(Number(id))) cleanupTabState(Number(id));
   });
-  Object.keys(o.changedTabs || {}).forEach(function (tabId) {
-    state.tiles[tabId] = o.changedTabs[tabId];
-    state.loadedTabs[tabId] = true;
-  });
-  if (o.tabOrder && o.tabOrder.length) {
-    var known = {};
-    state.tabs.forEach(function (t) { known[t.id] = 1; });
-    var ordered = o.tabOrder.filter(function (id) { return known[id]; });
-    state.tabs.forEach(function (t) { if (ordered.indexOf(t.id) === -1) ordered.push(t.id); });
-    state.tabOrder = ordered;
+  if (prevActive != null && !tabById(prevActive)) {
+    state.activeTabId = state.tabOrder[0] != null ? state.tabOrder[0] : null;
+    state.query = ''; state.grpFilter = ''; state.seriesFilter = ''; state.shown = PAGE;
+    var ts = $('tabSearch'); if (ts) ts.value = '';
   }
-  // 더보기 소속 오버레이 적용 (토글한 뒤 저장 전 다시 열어도 반영되게)
-  if (Array.isArray(o.moreTabIds)) {
-    var moreSet = {};
-    o.moreTabIds.forEach(function (id) { moreSet[id] = 1; });
-    state.tabs.forEach(function (t) { t.more = !!moreSet[t.id]; });
+  if (state._tabsReady) {
+    renderAll();
+    refreshGlobalIfVisible();
   }
-  // 카테고리 순서 오버레이 적용 (저장 전 다시 열어도 반영되게)
-  Object.keys(o.groupOrder || {}).forEach(function (tabId) {
-    var t = tabById(Number(tabId));
-    if (t) t.groupOrder = o.groupOrder[tabId].slice();
-  });
 }
 
-/* ---------- 데이터 로드 ---------- */
-function fetchJson(path) {
-  return fetch(path).then(function (r) {
-    if (!r.ok) throw new Error(r.status + ' ' + path);
-    return r.json();
-  });
-}
-/* tiles-18.json(캐릭터 10,217개)은 깃헙 MCP 전송 상한을 넘겨서 2개 청크로 나눠 저장한다.
+/* ---------- 데이터 로드 (Firebase RTDB) ---------- */
+/* 18번 탭(캐릭터 10,217개)은 RTDB에 18a/18b 두 노드로 나눠 저장한다.
    로드·저장 모두 이 표를 따른다. 청크 경계는 앞쪽 절반(ceil)이다. */
-var TILE_CHUNKS = { 18: ['tiles-18a.json', 'tiles-18b.json'] };
+var TILE_CHUNKS = { 18: ['18a', '18b'] };
+/* 탭의 RTDB 타일 노드 키 목록. */
+function fbTileKeys(tabId) {
+  return TILE_CHUNKS[tabId] ? TILE_CHUNKS[tabId].slice() : [String(tabId)];
+}
 
 /* ---------- 트렁크 미러 (의상 탭) ----------
    트렁크 복장을 Vault 타일로 복사해서 넣는 게 아니라, 트렁크 Firestore
@@ -871,36 +871,63 @@ function loadTrunkMirror() {
     });
   });
 }
+/* 한 청크의 RTDB 값을 받아 state.tiles[tabId]에 병합한다. */
+function setTabChunk(tabId, key, arr) {
+  if (!state._tabChunks[tabId]) state._tabChunks[tabId] = {};
+  state._tabChunks[tabId][key] = arr;
+  var out = [];
+  fbTileKeys(tabId).forEach(function (k) { out = out.concat(state._tabChunks[tabId][k] || []); });
+  state.tiles[tabId] = out;
+}
+/* 다른 기기에서 바뀐 타일이 실시간으로 들어왔을 때 화면을 갱신한다.
+   RTDB가 진실이므로 로컬에 있던 값은 그대로 교체한다. */
+function onRemoteTilesChanged(tabId) {
+  globalCache.clear();
+  if (tabId === state.activeTabId) { renderChips(); renderGrid(); }
+  updateHeaderCounts();
+  updateTabInfo();
+  refreshGlobalIfVisible();
+}
 function loadTabTiles(tabId) {
   if (state.loadedTabs[tabId]) return Promise.resolve(state.tiles[tabId] || []);
-  var chunks = TILE_CHUNKS[tabId];
-  var p = chunks
-    ? Promise.all(chunks.map(function (f) { return fetchJson('data/' + f); })).then(function (parts) {
-        var out = [];
-        parts.forEach(function (a) { if (Array.isArray(a)) out = out.concat(a); });
-        return out;
-      })
-    : fetchJson('data/tiles-' + tabId + '.json');
-  var vaultDone = p.then(function (arr) {
-    state.tiles[tabId] = Array.isArray(arr) ? arr : [];
-  }).catch(function () {
-    state.tiles[tabId] = [];
+  if (state._tabLoading[tabId]) return state._tabLoading[tabId];
+  var keys = fbTileKeys(tabId);
+  var firstSeen = {};
+  var got = 0;
+  var p = new Promise(function (resolve) {
+    function onChunk(key, arr) {
+      setTabChunk(tabId, key, arr);
+      if (!firstSeen[key]) {
+        firstSeen[key] = true;
+        got++;
+        if (got === keys.length) {
+          state.loadedTabs[tabId] = true;
+          resolve(state.tiles[tabId]);
+        }
+      } else {
+        onRemoteTilesChanged(tabId);
+      }
+    }
+    keys.forEach(function (key) {
+      fbRef('vault/tiles/' + key).on('value',
+        function (snap) { onChunk(key, fbTilesArray(snap.val())); },
+        function () { onChunk(key, []); });
+    });
+    state._tabListening[tabId] = true;
   });
-  var all = vaultDone;
+  state._tabLoading[tabId] = p;
   if (tabId === MIRROR_TAB_ID) {
     // 의상 탭은 Vault 타일에 트렁크 미러를 합쳐서 보여준다.
     // 미러가 늦게 도착해도 개수·칩·격자·전체 검색에 바로 반영한다.
-    all = vaultDone.then(function () {
+    p = p.then(function () {
       return loadTrunkMirror().then(function () {
         renderAll();
         refreshGlobalIfVisible();
       });
-    });
+    }).then(function () { return state.tiles[tabId]; });
+    state._tabLoading[tabId] = p;
   }
-  return all.then(function () {
-    state.loadedTabs[tabId] = true;
-    return state.tiles[tabId];
-  });
+  return p;
 }
 function preloadAll() {
   var ids = state.tabs.map(function (t) { return t.id; });
@@ -1223,11 +1250,7 @@ function groupOrderOf(tabId) {
 function saveGroupOrder(tabId, order) {
   var tab = tabById(tabId);
   if (tab) tab.groupOrder = order.slice();
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {}, groupOrder: {} };
-  if (!state.overlay.groupOrder) state.overlay.groupOrder = {};
-  state.overlay.groupOrder[String(tabId)] = order.slice();
-  state.overlay.tabsMetaChanged = true;
-  saveOverlay();
+  saveTabsMeta();
 }
 function renameGroup(oldName, newName) {
   var tabId = state.activeTabId;
@@ -1243,8 +1266,9 @@ function renameGroup(oldName, newName) {
   var order = groupOrderOf(tabId);
   var idx = order.indexOf(oldName);
   if (idx >= 0) order[idx] = newName;
-  saveGroupOrder(tabId, order);
-  markTabChanged(tabId);
+  var tab = tabById(tabId);
+  if (tab) tab.groupOrder = order.slice();
+  saveTabTiles(tabId); // 타일 grp + 그룹 순서(tabs 메타)를 한 번에 저장
   renderChips(); renderGrid();
   toast('카테고리 이름을 바꿨어요');
 }
@@ -1394,8 +1418,7 @@ function selectTab(tabId, focusSearch) {
   renderAll();
 }
 
-/* 탭 추가 (프로토타입의 탭 줄 + 버튼과 동일). 새 탭은 오버레이에 저장되고
-   GitHub 저장 시 data/tiles-<id>.json(빈 배열)과 tabs.json으로 나간다. */
+/* 탭 추가 (프로토타입의 탭 줄 + 버튼과 동일). 새 탭은 RTDB에 바로 저장된다. */
 function addTab(name) {
   name = (name || '').trim();
   if (!name) return;
@@ -1404,19 +1427,12 @@ function addTab(name) {
   state.tabs.push({ id: id, name: name, tileCount: 0 });
   state.tabOrder.push(id);
   state.tiles[id] = [];
-  state.loadedTabs[id] = true;
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-  state.overlay.newTabs = state.overlay.newTabs || [];
-  state.overlay.newTabs.push({ id: id, name: name });
-  state.overlay.changedTabs[String(id)] = [];
-  state.overlay.tabOrder = state.tabOrder.slice();
-  saveOverlay();
-  updateSaveBtn();
+  persistToFirebase([id], []);
   selectTab(id, true);
-  toast('탭을 추가했어요 (저장 대기 중)');
+  toast('탭을 추가했어요');
 }
 
-/* 탭 이름 변경 (프로토타입의 탭 정보 행과 동일). 이름은 tabs.json으로 저장된다. */
+/* 탭 이름 변경 (프로토타입의 탭 정보 행과 동일). 이름은 tabs 메타로 바로 저장된다. */
 function renameTab(tabId) {
   var tab = tabById(tabId);
   if (!tab) return;
@@ -1425,62 +1441,38 @@ function renameTab(tabId) {
   name = name.trim();
   if (!name || name === tab.name) return;
   tab.name = name;
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-  state.overlay.tabsMetaChanged = true;
-  state.overlay.tabOrder = state.tabOrder.slice();
-  saveOverlay();
-  updateSaveBtn();
+  saveTabsMeta();
   renderAll();
-  toast('탭 이름을 바꿨어요 (저장 대기 중)');
+  toast('탭 이름을 바꿨어요');
 }
 
 /* 탭별 보기/더보기 전환 (탭 순서 편집 화면에서 탭 옆 버튼으로 바꾼다).
-   더보기 소속은 tabs.json의 more 플래그로 저장되고, 저장 전에는 오버레이의
-   moreTabIds로 스테이징된다. GitHub 저장 시 tabs.json에 함께 나간다. */
+   더보기 소속은 tabs 메타의 more 플래그로 바로 저장된다. */
 function toggleTabMore(tabId) {
   var tab = tabById(tabId);
   if (!tab) return;
   tab.more = !tab.more;
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-  state.overlay.moreTabIds = moreTabList().map(function (t) { return t.id; });
-  state.overlay.tabsMetaChanged = true;
-  saveOverlay();
-  updateSaveBtn();
+  saveTabsMeta();
   renderTabs();
-  toast('“' + tab.name + '”을(를) ' + (tab.more ? '더보기로 보냈어요' : '보기에 남겼어요') + ' (저장 대기 중)');
+  toast('“' + tab.name + '”을(를) ' + (tab.more ? '더보기로 보냈어요' : '보기에 남겼어요'));
 }
 
 /* 탭 삭제 (프로토타입의 탭 정보 행과 동일).
-   오버레이에서만 만든 탭이면 저장소 파일이 없으니 삭제 항목 없이 버리고,
-   깃헙에 있는 탭이면 data/tiles-<id>.json 삭제 항목을 남긴다 (청크 탭은 두 청크 모두). */
+   RTDB에서 탭 메타와 타일 노드를 함께 지운다 (청크 탭은 두 청크 모두). */
 function deleteTab(tabId) {
   var tab = tabById(tabId);
   if (!tab) return;
   var count = tileCountOf(tab);
-  if (!confirm('“' + tab.name + '” 탭을 삭제할까요? 타일 ' + count + '개가 함께 사라져요.\n깃헙에 저장해야 완전히 반영됩니다.')) return;
-  if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-  var ni = (state.overlay.newTabs || []).findIndex(function (nt) { return nt.id === tabId; });
-  if (ni !== -1) {
-    state.overlay.newTabs.splice(ni, 1);
-    delete state.overlay.changedTabs[String(tabId)];
-  } else {
-    state.overlay.deletedTabs = state.overlay.deletedTabs || [];
-    if (state.overlay.deletedTabs.indexOf(tabId) === -1) state.overlay.deletedTabs.push(tabId);
-    delete state.overlay.changedTabs[String(tabId)];
-  }
+  if (!confirm('“' + tab.name + '” 탭을 삭제할까요? 타일 ' + count + '개가 함께 사라져요.\n바로 Firebase에 반영됩니다.')) return;
   state.tabs = state.tabs.filter(function (t) { return t.id !== tabId; });
   state.tabOrder = state.tabOrder.filter(function (id) { return id !== tabId; });
-  delete state.tiles[tabId];
-  delete state.loadedTabs[tabId];
-  state.overlay.tabOrder = state.tabOrder.slice();
-  state.overlay.tabsMetaChanged = true;
-  saveOverlay();
+  cleanupTabState(tabId);
+  persistToFirebase([], [tabId]);
   if (state.activeTabId === tabId) state.activeTabId = state.tabOrder[0] != null ? state.tabOrder[0] : null;
   state.query = ''; state.grpFilter = ''; state.seriesFilter = ''; state.shown = PAGE;
   $('tabSearch').value = '';
-  updateSaveBtn();
   renderAll();
-  toast('탭을 삭제했어요 (저장 대기 중)');
+  toast('탭을 삭제했어요');
 }
 
 /* ---------- 전체 검색 ---------- */
@@ -1650,12 +1642,11 @@ function saveEdit(e) {
     }
     tile.thumb = state.pendingThumb.key;
   }
-  markTabChanged(tabId);
-  saveOverlay();
+  saveTabTiles(tabId);
   closeModal('editModal');
   renderChips(); renderGrid(); renderTabs();
   refreshGlobalIfVisible();
-  toast(state.editing.id != null ? '수정했어요 (저장 대기 중)' : '추가했어요 (저장 대기 중)');
+  toast(state.editing.id != null ? '수정했어요' : '추가했어요');
 }
 function deleteTile(tile) {
   tile = tile || state.detailTile;
@@ -1666,11 +1657,11 @@ function deleteTile(tile) {
   var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
   if (idx !== -1) tiles.splice(idx, 1);
   if (state.detailTile && state.detailTile.id === tile.id) state.detailTile = null;
-  markTabChanged(tile.tabId);
+  saveTabTiles(tile.tabId);
   closeModal('detailModal');
   renderChips(); renderGrid(); renderTabs();
   refreshGlobalIfVisible();
-  toast('삭제했어요 (저장 대기 중)');
+  toast('삭제했어요');
 }
 
 /* ---------- 썸네일 처리 (IMAGE_SPEC.md 규격) ---------- */
@@ -1766,163 +1757,13 @@ function uploadToCloudinary(entry) {
     });
 }
 
-/* ---------- GitHub 저장 ---------- */
-function b64encodeUtf8(s) {
-  var bytes = new TextEncoder().encode(s), bin = '';
-  var CHUNK = 8192;
-  for (var i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-  return btoa(bin);
-}
-function downloadFile(name, content, mime) {
-  var blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'application/octet-stream' });
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a); a.click();
-  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-}
+/* ---------- 썸네일 유틸 ---------- */
 function dataUrlToBlob(dataUrl) {
   var parts = dataUrl.split(','), mime = parts[0].match(/:(.*?);/)[1];
   var bin = atob(parts[1]), len = bin.length, arr = new Uint8Array(len);
   for (var i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
   return new Blob([arr], { type: mime });
 }
-function changedFiles() {
-  var files = [];
-  var o = state.overlay;
-  if (!o) return files;
-  Object.keys(o.changedTabs || {}).forEach(function (tabId) {
-    var arr = o.changedTabs[tabId];
-    var chunks = TILE_CHUNKS[tabId];
-    if (chunks) {
-      // 청크 탭은 쪼개서 저장한다 (로더의 경계와 동일: 앞쪽 절반).
-      var half = Math.ceil(arr.length / 2);
-      files.push({ path: 'vault/data/tiles-18a.json', content: JSON.stringify(arr.slice(0, half)), label: 'tiles-18a.json' });
-      files.push({ path: 'vault/data/tiles-18b.json', content: JSON.stringify(arr.slice(half)), label: 'tiles-18b.json' });
-    } else {
-      files.push({ path: 'vault/data/tiles-' + tabId + '.json', content: JSON.stringify(arr), label: 'tiles-' + tabId + '.json' });
-    }
-  });
-  // 삭제된 탭: JSON 파일 삭제 항목 (청크 탭은 두 청크 모두)
-  (o.deletedTabs || []).forEach(function (tabId) {
-    var chunks = TILE_CHUNKS[tabId];
-    if (chunks) {
-      files.push({ path: 'vault/data/tiles-18a.json', delete: true, label: 'tiles-18a.json (삭제)' });
-      files.push({ path: 'vault/data/tiles-18b.json', delete: true, label: 'tiles-18b.json (삭제)' });
-    } else {
-      files.push({ path: 'vault/data/tiles-' + tabId + '.json', delete: true, label: 'tiles-' + tabId + '.json (삭제)' });
-    }
-  });
-  // tabs.json은 변경이 있을 때마다 dataVersion+1과 함께 커밋한다.
-  // (타일만 바꿔도 버전을 올려야 다른 기기의 낡은 오버레이가 버려진다.
-  //  순서 변경·이름 변경·탭 삭제만 한 경우에도 tabs.json은 나가야 한다.)
-  var hasMeta = !!(o.tabOrder || (o.newTabs && o.newTabs.length) || o.tabsMetaChanged || (o.deletedTabs && o.deletedTabs.length) || (o.groupOrder && Object.keys(o.groupOrder).length));
-  if (files.length || hasMeta) {
-    var order = o.tabOrder || state.tabOrder;
-    var tabs = order.map(function (id) { return tabById(id); }).filter(Boolean)
-      .map(function (t) {
-        var entry = { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount };
-        if (t.more) entry.more = true;
-        if (Array.isArray(t.groupOrder) && t.groupOrder.length) entry.groupOrder = t.groupOrder;
-        return entry;
-      });
-    files.push({ path: 'vault/data/tabs.json', content: JSON.stringify({ dataVersion: state.dataVersion + 1, tabs: tabs }), label: 'tabs.json' });
-  }
-  // 썸네일은 Cloudinary에 있으므로 GitHub 커밋 대상이 아니다 (JSON만 저장).
-  return files;
-}
-function githubPutFile(pat, file) {
-  var url = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + file.path;
-  var headers = { 'Authorization': 'Bearer ' + pat, 'Accept': 'application/vnd.github+json' };
-  return fetch(url + '?ref=' + BRANCH, { headers: headers }).then(function (r) {
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error('SHA 조회 실패: HTTP ' + r.status);
-    return r.json();
-  }).then(function (meta) {
-    var body = {
-      message: 'Vault: ' + file.label + ' 업데이트',
-      content: file.blob ? '' : b64encodeUtf8(file.content),
-      branch: BRANCH
-    };
-    if (file.blob) {
-      return new Promise(function (res, rej) {
-        var fr = new FileReader();
-        fr.onload = function () { body.content = String(fr.result).split(',')[1]; res(); };
-        fr.onerror = rej;
-        fr.readAsDataURL(file.blob);
-      }).then(function () { return put(); });
-    }
-    return put();
-    function put() {
-      if (meta && meta.sha) body.sha = meta.sha;
-      return fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body) })
-        .then(function (r) { if (!r.ok) return r.json().then(function (j) { throw new Error('HTTP ' + r.status + ': ' + (j.message || '')); }); return r.json(); });
-    }
-  });
-}
-function githubDeleteFile(pat, file) {
-  var url = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/contents/' + file.path;
-  var headers = { 'Authorization': 'Bearer ' + pat, 'Accept': 'application/vnd.github+json' };
-  return fetch(url + '?ref=' + BRANCH, { headers: headers }).then(function (r) {
-    if (r.status === 404) return null; // 이미 없음
-    if (!r.ok) throw new Error('SHA 조회 실패: HTTP ' + r.status);
-    return r.json();
-  }).then(function (meta) {
-    if (!meta) return null;
-    return fetch(url, {
-      method: 'DELETE',
-      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
-      body: JSON.stringify({ message: 'Vault: ' + file.label + ' 삭제', sha: meta.sha, branch: BRANCH })
-    }).then(function (r) {
-      if (!r.ok) return r.json().then(function (j) { throw new Error('HTTP ' + r.status + ': ' + (j.message || '')); });
-      return r.json();
-    });
-  });
-}
-function doSave() {
-  var files = changedFiles();
-  if (!files.length) { toast('저장할 변경이 없어요'); return; }
-  var pat = localStorage.getItem(PAT_KEY) || '';
-  var body = $('saveBody');
-  var dels = files.filter(function (f) { return f.delete; });
-  var ups = files.filter(function (f) { return !f.delete; });
-  if (!pat) {
-    ups.forEach(function (f) {
-      downloadFile(f.label, f.content, 'application/json');
-    });
-    if (dels.length) {
-      downloadFile('vault-삭제할-파일.txt',
-        '다음 파일을 깃헙 저장소에서 삭제해 주세요:\n' + dels.map(function (f) { return f.path; }).join('\n') + '\n',
-        'text/plain');
-    }
-    body.innerHTML = '<p>바뀐 파일 ' + files.length + '개를 다운로드로 내보냈어요.</p>' +
-      '<ul class="save-list">' + files.map(function (f) { return '<li>' + esc(f.path) + (f.delete ? ' (삭제)' : '') + '</li>'; }).join('') + '</ul>' +
-      '<p>받은 파일을 아냐에게 주면 깃헙에 올려둘게요. (오버레이는 그대로 두었어요 — 깃헙 반영이 확인되면 비워집니다.)</p>';
-    openModal('saveModal');
-    return;
-  }
-  body.innerHTML = '<p>GitHub에 커밋하는 중… (' + files.length + '개 파일)</p>';
-  openModal('saveModal');
-  var chain = Promise.resolve();
-  var done = [];
-  files.forEach(function (f) {
-    chain = chain.then(function () { return f.delete ? githubDeleteFile(pat, f) : githubPutFile(pat, f); }).then(function () { done.push(f.label); });
-  });
-  chain.then(function () {
-    state.dataVersion = state.dataVersion + 1;
-    state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-    saveOverlay();
-    updateSaveBtn();
-    body.innerHTML = '<p>저장했어요. 커밋된 파일:</p><ul class="save-list">' +
-      done.map(function (d) { return '<li>' + esc(d) + '</li>'; }).join('') + '</ul>' +
-      '<p>dataVersion이 ' + state.dataVersion + '로 갱신됐어요.</p>';
-    renderTabs();
-  }).catch(function (err) {
-    body.innerHTML = '<p>저장에 실패했어요. 오버레이는 그대로 두었으니 다시 시도할 수 있어요.</p>' +
-      '<p>오류: ' + esc(err.message || err) + '</p>';
-  });
-}
-
 /* ---------- 탭 순서 드래그 (마우스·터치, Pointer Events) ---------- */
 function setupReorder() {
   var strip = $('tabStrip');
@@ -1970,12 +1811,9 @@ function setupReorder() {
       var at = order.indexOf(d.targetId);
       order.splice(d.before ? at : at + 1, 0, d.id);
       state.tabOrder = order;
-      if (!state.overlay) state.overlay = { baseVersion: state.dataVersion, changedTabs: {}, tabOrder: null, thumbs: {} };
-      state.overlay.tabOrder = order.slice();
-      saveOverlay();
-      updateSaveBtn();
+      saveTabsMeta();
       renderTabs();
-      toast('탭 순서를 바꿨어요 (저장 대기 중)');
+      toast('탭 순서를 바꿨어요');
     }
     setTimeout(function () { state._dragged = false; }, 50);
   }
@@ -2044,26 +1882,8 @@ function init() {
     });
   });
   $('settingsBtn').addEventListener('click', function () {
-    $('patState').textContent = localStorage.getItem(PAT_KEY) ? '토큰이 저장되어 있어요.' : '토큰이 아직 없어요. PAT가 없으면 다운로드로 내보내기가 됩니다.';
     openModal('settingsModal');
   });
-  $('patSaveBtn').addEventListener('click', function () {
-    var v = $('patInput').value.trim();
-    if (!v) { $('patState').textContent = '토큰을 입력해 주세요.'; return; }
-    localStorage.setItem(PAT_KEY, v);
-    $('patInput').value = '';
-    $('patState').textContent = '토큰을 저장했어요. (이 브라우저에만 저장됩니다)';
-  });
-  $('patClearBtn').addEventListener('click', function () {
-    localStorage.removeItem(PAT_KEY);
-    $('patState').textContent = '토큰을 지웠어요.';
-  });
-  $('discardOverlayBtn').addEventListener('click', function () {
-    if (!confirm('스테이징된 변경(오버레이)을 모두 버릴까요? 깃헙에 아직 안 올라간 편집이 사라져요.')) return;
-    localStorage.removeItem(OVERLAY_KEY);
-    location.reload();
-  });
-  $('saveBtn').addEventListener('click', doSave);
   $('moreBtn').addEventListener('click', function () {
     var m = $('moreMenu');
     var open = m.classList.toggle('hidden');
@@ -2189,24 +2009,32 @@ function init() {
     if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(function (m) { m.classList.add('hidden'); });
   });
 
-  // 데이터 로드
-  state.overlay = loadOverlay();
-  fetchJson('data/tabs.json').then(function (meta) {
-    state.dataVersion = meta.dataVersion || 1;
-    state.tabs = meta.tabs || [];
-    state.tabOrder = state.tabs.map(function (t) { return t.id; });
-    if (state.overlay && state.overlay.baseVersion != null && state.overlay.baseVersion < state.dataVersion) {
-      // repo가 더 새 버전이면 오버레이 버림
-      localStorage.removeItem(OVERLAY_KEY);
-      state.overlay = null;
-      toast('깃헙 데이터가 더 새로워서 스테이징된 변경을 버렸어요');
+  // 데이터 로드 (Firebase RTDB — 실시간 동기화)
+  // tabs에 리스너를 걸어 다른 기기에서의 탭 변경(이름·순서·추가·삭제)도 바로 반영한다.
+  try {
+    fbInit();
+  } catch (e) {
+    $('statusLine').textContent = 'Firebase SDK를 불러오지 못했어요. 네트워크를 확인하고 다시 열어 주세요. (' + (e && e.message || e) + ')';
+    return;
+  }
+  fbRef('vault/tabs').on('value', function (snap) {
+    applyTabsSnapshot(snap.val() || {});
+  }, function (err) {
+    $('statusLine').textContent = 'Firebase에서 탭 목록을 불러오지 못했어요: ' + (err && err.message || err);
+  });
+  fbRef('vault/tabs').once('value').then(function (snap) {
+    applyTabsSnapshot(snap.val() || {});
+    if (!state.tabs.length) {
+      $('statusLine').textContent = '탭 목록이 비어 있어요';
+      state._tabsReady = true;
+      renderAll();
+      return;
     }
-    applyOverlay();
     state.activeTabId = state.tabOrder[0];
-    updateSaveBtn();
+    state._tabsReady = true;
     return loadTabTiles(state.activeTabId);
   }).catch(function (err) {
-    $('statusLine').textContent = 'tabs.json을 불러오지 못했어요: ' + err.message;
+    $('statusLine').textContent = 'Firebase에서 탭 목록을 불러오지 못했어요: ' + (err && err.message || err);
     state.tabs = [];
   }).then(function () {
     renderAll();

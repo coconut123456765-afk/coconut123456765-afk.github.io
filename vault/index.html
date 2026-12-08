@@ -42,7 +42,6 @@ try {
     </div>
     <div class="top-actions">
       <span id="headerCounts" class="header-counts" title="탭 · 타일 개수"></span>
-      <button id="saveBtn" class="btn btn-brass hidden" type="button">GitHub에 저장 <span id="saveCount" class="save-count"></span></button>
       <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="테마 전환">☀ 라이트</button>
       <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">⚙ 설정</button>
     </div>
@@ -243,35 +242,15 @@ try {
       <button id="sizeLargeBtn" class="btn size-btn" type="button" data-size="large" aria-pressed="false">크게</button>
     </div>
     <hr class="sep">
-    <p class="hint">GitHub에 직접 저장하려면 Personal Access Token(PAT)이 필요합니다. GitHub에서 <strong>fine-grained PAT</strong>를 만들고, <strong>이 저장소 1곳에만 contents:write 권한</strong>을 주는 방식입니다. 토큰은 이 브라우저의 localStorage에만 저장되고, 코드나 파일에는 절대 기록되지 않습니다. 토큰을 채팅이나 파일로 보내달라고 하지 않습니다.</p>
-    <label class="field-label" for="patInput">GitHub PAT (fine-grained, contents:write)</label>
-    <input id="patInput" type="password" autocomplete="off" placeholder="ghp_… 또는 github_pat_…">
-    <div class="btn-row">
-      <button id="patSaveBtn" class="btn btn-brass" type="button">토큰 저장</button>
-      <button id="patClearBtn" class="btn btn-plate" type="button">토큰 지우기</button>
-    </div>
-    <p id="patState" class="hint"></p>
-    <hr class="sep">
     <h3 class="modal-sub">저장 방식</h3>
-    <p class="hint">편집 내용은 먼저 이 브라우저의 오버레이(localStorage <code>vault-overlay-v1</code>)에 스테이징됩니다. “GitHub에 저장”을 누르면 PAT가 있을 때는 GitHub Contents API로 바뀐 JSON 파일만 커밋하고, PAT가 없을 때는 바뀐 파일을 다운로드로 내보냅니다. 받은 파일을 아냐에게 주면 깃헙에 올려둘게요.</p>
-    <div class="btn-row">
-      <button id="discardOverlayBtn" class="btn btn-danger" type="button">스테이징된 변경 버리기</button>
-    </div>
-  </div>
-</div>
-
-<!-- 저장 결과/안내 모달 -->
-<div id="saveModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="saveTitle">
-  <div class="modal-card">
-    <button class="modal-close" type="button" data-close="saveModal" aria-label="닫기">✕</button>
-    <h2 id="saveTitle" class="modal-title">GitHub에 저장</h2>
-    <div id="saveBody"></div>
-    <div class="btn-row"><button class="btn btn-brass" type="button" data-close="saveModal">확인</button></div>
+    <p class="hint">편집 내용은 Firebase에 바로 저장되고, 다른 기기에도 실시간으로 반영됩니다. 저장 버튼을 누를 필요가 없어요.</p>
   </div>
 </div>
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script src="assets/app.js?v=20261208-remote8"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="assets/app.js?v=20261208-fb1"></script>
 </body>
 </html>
