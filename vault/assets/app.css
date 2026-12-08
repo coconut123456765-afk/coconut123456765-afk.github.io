@@ -351,6 +351,10 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .tile-var:hover { border-color: var(--brass); color: var(--brass); }
 .tile-var:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
 .tile-var.on { background: var(--brass); border-color: var(--brass); color: #16130a; font-weight: 700; }
+/* 색 바리에이션 버튼 — 배경·글자·테두리는 인라인 색 (app.js variantBtnAttrs).
+   인라인이 .on의 황동 배경을 이기므로 색이 유지되고, 선택은 황동 링으로 표시한다. */
+.tile-var.var-color:hover { filter: brightness(1.12); }
+.tile-var.var-color.on { box-shadow: 0 0 0 2px var(--brass); font-weight: 700; }
 html[data-tilesize="small"] .tile-var { font-size: 11px; padding: 2px 7px; }
 .detail-vars { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .detail-vars:empty { display: none; }

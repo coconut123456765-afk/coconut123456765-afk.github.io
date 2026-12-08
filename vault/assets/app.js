@@ -402,6 +402,58 @@ function setActiveVariant(tile, idx) {
 function variantSearchText(tile) {
   return tileVariants(tile).map(function (v) { return (v.label || '') + ' ' + v.prompt; }).join(' ');
 }
+/* ---------- 바리에이션 버튼 색상 ----------
+   라벨이 색 이름이면 버튼 배경을 그 색으로 칠한다 (예: '검은색' 버튼은 검은색).
+   색이 아닌 바리에이션(프릴·비치는 등)은 기본 건메탈/황동 스타일 그대로.
+   글자색은 WCAG 상대 휘도로 자동 선택 (밝은 색은 검은 글자, 어두운 색은 흰 글자),
+   테두리도 명도에 맞춰 넣어 흰색·베이지 같은 밝은 버튼이 배경과 구분되게 한다. */
+var VARIANT_COLORS = {
+  '검은색': '#1a1a1a', '검정': '#1a1a1a', '검정색': '#1a1a1a',
+  '흰색': '#f5f5f5', '흰': '#f5f5f5', '하얀색': '#f5f5f5', '하얀': '#f5f5f5',
+  '빨간색': '#c0392b', '빨간': '#c0392b', '빨강': '#c0392b', '빨강색': '#c0392b',
+  '파란색': '#2e6fb0', '파란': '#2e6fb0', '파랑': '#2e6fb0', '파랑색': '#2e6fb0',
+  '보라색': '#7d3c98', '보라': '#7d3c98',
+  '핑크색': '#e75480', '핑크': '#e75480', '분홍색': '#e75480', '분홍': '#e75480',
+  '노란색': '#f1c40f', '노란': '#f1c40f', '노랑': '#f1c40f', '노랑색': '#f1c40f',
+  '초록색': '#27ae60', '초록': '#27ae60', '녹색': '#27ae60', '그린': '#27ae60',
+  '주황색': '#e67e22', '주황': '#e67e22', '오렌지': '#e67e22',
+  '갈색': '#8b5a2b', '브라운': '#8b5a2b',
+  '회색': '#808080', '그레이': '#808080',
+  '금색': '#d4af37', '금': '#d4af37', '골드': '#d4af37',
+  '은색': '#c0c0c0', '은': '#c0c0c0', '실버': '#c0c0c0',
+  '베이지': '#e6d7b8',
+  '민트': '#a8e6cf',
+  '라벤더': '#b39ddb',
+  '청색': '#1f618d', '청': '#1f618d',
+  '하늘색': '#87ceeb', '하늘': '#87ceeb',
+  '남색': '#1b2a6b'
+};
+/* 라벨이 색이면 그 색의 hex, 아니면 null. */
+function variantColor(label) {
+  if (!label) return null;
+  return VARIANT_COLORS[String(label).trim()] || null;
+}
+/* WCAG 상대 휘도 (0 = 검정, 1 = 흰색). */
+function relLuminance(hex) {
+  var m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return 1;
+  function lin(c) { c = c / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  return 0.2126 * lin(parseInt(m[1].slice(0, 2), 16)) +
+         0.7152 * lin(parseInt(m[1].slice(2, 4), 16)) +
+         0.0722 * lin(parseInt(m[1].slice(4, 6), 16));
+}
+/* 바리에이션 버튼의 class + style 속성. 색이면 배경·글자·테두리를 인라인으로,
+   아니면 빈 문자열(기본 스타일). */
+function variantBtnAttrs(v, i, active) {
+  var cls = 'tile-var' + (i === active ? ' on' : '');
+  var bg = variantColor(v.label);
+  if (!bg) return ' class="' + cls + '"';
+  var light = relLuminance(bg) > 0.179;
+  var fg = light ? '#16130a' : '#ffffff';
+  var bd = light ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.45)';
+  return ' class="' + cls + ' var-color" style="background-color:' + bg +
+    ';color:' + fg + ';border-color:' + bd + '"';
+}
 /* 타일과 상세 모달의 바리에이션 표시를 현재 선택에 맞춘다 (전체 다시 그리기 없이). */
 function syncVariantUI(tile) {
   var active = activeVariantIdx(tile);
@@ -430,7 +482,7 @@ function renderDetailVariants(tile) {
   var vs = tileVariants(tile);
   var active = activeVariantIdx(tile);
   box.innerHTML = vs.map(function (v, i) {
-    return '<button type="button" class="tile-var' + (i === active ? ' on' : '') + '" data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
+    return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
   }).join('');
   box.querySelectorAll('.tile-var').forEach(function (b) {
     b.addEventListener('click', function (e) {
@@ -1308,7 +1360,7 @@ function tileHtml(tile) {
   var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
   // 바리에이션 버튼 행 — 누르면 그 색이 선택되고 타일 클릭 시 그 프롬프트가 복사된다
   var varsHtml = vs.length ? '<div class="tile-vars">' + vs.map(function (v, i) {
-    return '<button type="button" class="tile-var' + (i === active ? ' on' : '') + '" data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
+    return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
   }).join('') + '</div>' : '';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
