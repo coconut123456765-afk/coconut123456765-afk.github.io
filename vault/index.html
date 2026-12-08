@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261209-focus2">
+<link rel="stylesheet" href="assets/app.css?v=20261209-sticky1">
 </head>
 <body>
 <header class="topbar">
@@ -200,23 +200,6 @@ try {
   </div>
 </div>
 
-<!-- 구도·앵글 플로팅 패널 — 스크롤 중에도 가이드를 쓸 수 있게. 즐겨찾기 리모콘처럼
-     옆 여백에 고정된 '구도' 버튼을 누르면 뜬다. guideBody 노드 자체를 여기로 옮겨 보여준다.
-     위치(좌/우)와 열림 상태는 이 브라우저 localStorage에 저장. -->
-<div id="guideFloat" class="guide-float left" aria-label="구도·앵글 플로팅 패널">
-  <button id="guideFloatBtn" class="guide-float-btn" type="button" aria-expanded="false" aria-controls="guideFloatPanel" title="구도·앵글 안내 열기">구도</button>
-  <div id="guideFloatPanel" class="guide-float-panel" hidden>
-    <div class="guide-float-head">
-      <span class="guide-float-title">구도·앵글 안내</span>
-      <span class="guide-float-head-btns">
-        <button id="guideFloatSide" class="btn btn-ghost btn-sm" type="button" title="왼쪽/오른쪽으로 옮기기">⇄</button>
-        <button id="guideFloatClose" class="btn btn-ghost btn-sm" type="button" title="닫기">✕</button>
-      </span>
-    </div>
-    <div id="guideFloatBody" class="guide-float-body"></div>
-  </div>
-</div>
-
 <!-- 라이트박스 (상세 이미지 크게 보기, w_1600) -->
 <div id="lightboxModal" class="modal lightbox hidden" role="dialog" aria-modal="true" aria-label="이미지 크게 보기">
   <button class="modal-close lightbox-close" type="button" data-close="lightboxModal" aria-label="닫기">✕</button>
@@ -301,6 +284,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261209-focus2"></script>
+<script src="assets/app.js?v=20261209-sticky1"></script>
 </body>
 </html>

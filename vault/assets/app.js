@@ -2229,10 +2229,13 @@ function applyTileSize(size) {
     if (b) b.setAttribute('aria-pressed', String(s === size));
   });
 }
-/* 탭 줄 고정 위치: 헤더 높이를 재서 sticky top으로 쓴다 (헤더는 줄바꿈으로 높이가 바뀐다). */
+/* 탭 줄 고정 위치: 헤더 높이 + 구도·앵글 바(접힌 높이) 높이를 재서 sticky top으로 쓴다
+   (헤더는 줄바꿈으로 높이가 바뀐다). 가이드가 스티키로 맨 위에 붙어 있어 탭이 그 바로 아래에 오게 한다. */
 function updateTabbarTop() {
   var h = document.querySelector('.topbar');
-  if (h) document.documentElement.style.setProperty('--tabbar-top', h.offsetHeight + 'px');
+  var g = document.getElementById('guideToggle');
+  var top = (h ? h.offsetHeight : 90) + (g ? g.offsetHeight : 42);
+  document.documentElement.style.setProperty('--tabbar-top', top + 'px');
 }
 
 /* ---------- 초기화 ---------- */
@@ -3067,8 +3070,7 @@ function guideSetEditMode(m){
 }
 
 /* 접기/펼치기 — 상태는 localStorage(vault-guide-open)에 저장, 접힌 상태가 기본.
-   guideApplyTopVisual은 화면 표시만 바꾸고(플로팅 패널이 열렸을 때 맨 위 토글 모양을 접힌 상태로 둘 때 쓴다),
-   guideSetOpen은 표시 + 저장까지 한다. */
+   guideApplyTopVisual은 화면 표시만 바꾸고, guideSetOpen은 표시 + 저장까지 한다. */
 function guideApplyTopVisual(open){
   $('guideBody').hidden = !open;
   $('guideToggle').setAttribute('aria-expanded', String(open));
@@ -3082,59 +3084,11 @@ function guideStoredTopOpen(){
   try{ return localStorage.getItem(GUIDE_OPEN_KEY) === '1'; }catch(e){ return false; }
 }
 
-/* 구도·앵글 플로팅 패널 — 스크롤 중에도 가이드를 쓸 수 있게 (2026-12-09 Don 요청).
-   guideBody 노드 자체를 플로팅 패널로 옮겨 보여준다 (복사본이 아니라 같은 노드라
-   도면·표·복사·편집이 그대로 동작한다). 맨 위 접이식 패널은 그대로 둔다.
-   위치는 즐겨찾기 리모콘처럼 좌/우로 바꿀 수 있고, 열림 상태와 위치를 저장한다. */
-var GUIDE_FLOAT_OPEN_KEY = 'vault-guide-float-open';
-var GUIDE_FLOAT_SIDE_KEY = 'vault-guide-float-side';
-var guideFloatOpen = false;
-
-function guideFloatStoredOpen(){
-  try{ return localStorage.getItem(GUIDE_FLOAT_OPEN_KEY) === '1'; }catch(e){ return false; }
-}
-function guideFloatStoredSide(){
-  try{ return localStorage.getItem(GUIDE_FLOAT_SIDE_KEY) === 'right' ? 'right' : 'left'; }catch(e){ return 'left'; }
-}
-function guideFloatApplySide(side){
-  var f = $('guideFloat');
-  if(!f) return;
-  f.classList.toggle('right', side === 'right');
-  f.classList.toggle('left', side !== 'right');
-  try{ localStorage.setItem(GUIDE_FLOAT_SIDE_KEY, side); }catch(e){}
-}
-function guideFloatSetOpen(open){
-  var f = $('guideFloat'), panel = $('guideFloatPanel'), body = $('guideBody'), host = $('guideFloatBody');
-  if(!f || !panel || !body || !host) return;
-  if(open === guideFloatOpen) return;
-  guideFloatOpen = open;
-  try{ localStorage.setItem(GUIDE_FLOAT_OPEN_KEY, open ? '1' : '0'); }catch(e){}
-  $('guideFloatBtn').setAttribute('aria-expanded', String(open));
-  if(open){
-    host.appendChild(body);
-    body.hidden = false;
-    panel.hidden = false;
-    f.classList.add('open');
-    guideApplyTopVisual(false);
-  }else{
-    $('guidePanel').appendChild(body);
-    panel.hidden = true;
-    f.classList.remove('open');
-    guideApplyTopVisual(guideStoredTopOpen());
-  }
-}
-
 function initGuide(){
   guideGF = $('guideFrames'); guideGR = $('guideRuler'); guideGC = $('guideCallouts');
   guideTB = $('guideLegendBody'); guideTH = $('guideLegendHead');
   if(!guideGF || !guideTB) return;
   $('guideToggle').addEventListener('click', function(){
-    if(guideFloatOpen){
-      var stored = guideStoredTopOpen();
-      guideFloatSetOpen(false);
-      guideSetOpen(!stored);
-      return;
-    }
     guideSetOpen($('guideBody').hidden);
   });
   $('guideEditToggle').addEventListener('click', function(){ guideSetEditMode(true); });
@@ -3146,18 +3100,9 @@ function initGuide(){
   $('guideResetBtn').addEventListener('click', guideResetPreset);
   $('guideAddBtn').addEventListener('click', guideAddShot);
   $('guideAddFocusBtn').addEventListener('click', guideAddFocus);
-  /* 플로팅 패널 */
-  $('guideFloatBtn').addEventListener('click', function(){ guideFloatSetOpen(!guideFloatOpen); });
-  $('guideFloatClose').addEventListener('click', function(){ guideFloatSetOpen(false); });
-  $('guideFloatSide').addEventListener('click', function(){
-    var isRight = $('guideFloat').classList.contains('right');
-    guideFloatApplySide(isRight ? 'left' : 'right');
-  });
-  guideFloatApplySide(guideFloatStoredSide());
   var open = guideStoredTopOpen();
   guideSetOpen(open);
   guideRenderAll();
-  if(guideFloatStoredOpen()) guideFloatSetOpen(true);
 }
 
 document.addEventListener('DOMContentLoaded', init);
