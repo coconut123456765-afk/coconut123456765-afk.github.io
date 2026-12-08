@@ -370,6 +370,7 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .modal-title { margin: 0 0 12px; font-family: var(--font-display); font-size: 24px; font-weight: 400; }
 .modal-sub { font-size: 15px; margin: 12px 0 4px; }
 .field-label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+.auth-error { color: var(--danger); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .btn-col { flex-direction: column; }
 .btn-col .btn { width: 100%; }

@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261208-remote7">
+<link rel="stylesheet" href="assets/app.css?v=20261208-auth1">
 </head>
 <body>
 <header class="topbar">
@@ -44,6 +44,7 @@ try {
       <span id="headerCounts" class="header-counts" title="탭 · 타일 개수"></span>
       <button id="themeBtn" class="btn btn-ghost" type="button" aria-label="테마 전환">☀ 라이트</button>
       <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">⚙ 설정</button>
+      <button id="authBtn" class="btn btn-ghost" type="button" aria-label="로그인">로그인</button>
     </div>
   </div>
   <div class="hazard" aria-hidden="true"></div>
@@ -243,7 +244,28 @@ try {
     </div>
     <hr class="sep">
     <h3 class="modal-sub">저장 방식</h3>
-    <p class="hint">편집 내용은 Firebase에 바로 저장되고, 다른 기기에도 실시간으로 반영됩니다. 저장 버튼을 누를 필요가 없어요.</p>
+    <p class="hint">편집 내용은 Firebase에 바로 저장되고, 다른 기기에도 실시간으로 반영됩니다. 저장 버튼을 누를 필요가 없어요. 편집하려면 로그인이 필요해요. 로그인하지 않으면 보기만 할 수 있어요.</p>
+  </div>
+</div>
+
+<!-- 로그인 모달 — 편집은 Don만. 보기는 로그인 없이도 돼요.
+     이메일·비밀번호는 Firebase Auth로만 확인하고, 어디에도 저장하지 않아요. -->
+<div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="modal-card">
+    <button class="modal-close" type="button" data-close="authModal" aria-label="닫기">✕</button>
+    <h2 id="authTitle" class="modal-title">로그인</h2>
+    <p class="hint">편집하려면 로그인해야 해요. 보기는 로그인 없이도 돼요.</p>
+    <form id="authForm">
+      <label class="field-label" for="authEmail">이메일</label>
+      <input id="authEmail" type="email" required autocomplete="username">
+      <label class="field-label" for="authPass">비밀번호</label>
+      <input id="authPass" type="password" required autocomplete="current-password">
+      <p id="authError" class="hint auth-error hidden"></p>
+      <div class="btn-row">
+        <button class="btn btn-brass" type="submit">로그인</button>
+        <button class="btn btn-plate" type="button" data-close="authModal">취소</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -251,6 +273,7 @@ try {
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<script src="assets/app.js?v=20261208-fb1"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="assets/app.js?v=20261208-auth1"></script>
 </body>
 </html>

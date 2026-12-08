@@ -540,6 +540,79 @@ function fbInit() {
   return fbDb;
 }
 function fbRef(path) { return fbInit().ref(path); }
+
+/* ---------- 로그인 (Firebase Auth) ----------
+   편집은 Don만: 로그인한 사용자만 RTDB에 쓸 수 있다 (규칙 잠금 후).
+   보기는 로그인 없이도 된다 (읽기는 공개).
+   세션은 Firebase Auth 기본 저장 방식을 쓴다 — 브라우저마다 한 번만 로그인하면 된다.
+   이메일·비밀번호는 어디에도 저장하지 않는다 (기억하기 없음). */
+var fbAuth = null;
+function fbAuthInit() {
+  if (fbAuth) return fbAuth;
+  fbInit();
+  if (!firebase.auth) throw new Error('Firebase Auth SDK를 불러오지 못했어요');
+  fbAuth = firebase.auth();
+  return fbAuth;
+}
+function isSignedIn() { return !!(fbAuth && fbAuth.currentUser); }
+/* 편집 진입 가드: 로그인 안 했으면 로그인 안내 후 false. */
+function requireAuth() {
+  if (isSignedIn()) return true;
+  toast('로그인해야 편집할 수 있어요');
+  openModal('authModal');
+  return false;
+}
+/* Firebase Auth 오류를 짧은 한국어로 바꾼다. */
+function authErrMsg(err) {
+  var c = (err && err.code) || '';
+  if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' ||
+      c === 'auth/user-not-found' || c === 'auth/invalid-email') return '이메일이나 비밀번호가 달라요. 다시 확인해 주세요.';
+  if (c === 'auth/too-many-requests') return '로그인 시도가 너무 많아요. 잠시 뒤에 다시 해요.';
+  if (c === 'auth/network-request-failed') return '네트워크 문제로 로그인에 실패했어요.';
+  if (c === 'auth/operation-not-allowed') return '이메일 로그인이 켜져 있지 않아요. Firebase 콘솔에서 확인해 주세요.';
+  return '로그인에 실패했어요. (' + (err && err.message || err) + ')';
+}
+function authShowError(msg) {
+  var el = $('authError');
+  if (el) { el.textContent = msg; el.classList.remove('hidden'); }
+  toast(msg);
+}
+/* 헤더 로그인 버튼 표시를 로그인 상태에 맞춘다. */
+function renderAuthBtn() {
+  var b = $('authBtn');
+  if (!b) return;
+  if (isSignedIn()) {
+    b.textContent = '로그아웃';
+    b.title = (fbAuth.currentUser.email || '') + ' 로 로그인됨';
+  } else {
+    b.textContent = '로그인';
+    b.title = '편집하려면 로그인해요';
+  }
+}
+/* 로그인 상태에 따라 편집 버튼을 보이거나 숨긴다.
+   타일 하단 수정/삭제 버튼은 tileHtml에서 아예 안 그린다 (다시 그려도 유지됨).
+   로그아웃하면서 순서 변경 모드였으면 모드를 끈다. */
+function updateEditVisibility() {
+  var on = isSignedIn();
+  ['addTileBtn', 'addTabBtn', 'renameTabBtn', 'deleteTabBtn', 'catEditBtn', 'reorderBtn'].forEach(function (id) {
+    var el = $(id); if (el) el.style.display = on ? '' : 'none';
+  });
+  var d = $('editTileBtn'); if (d) d.style.display = on ? '' : 'none';
+  var dd = $('deleteTileBtn'); if (dd) dd.style.display = on ? '' : 'none';
+  if (!on && state.reorderMode) {
+    state.reorderMode = false;
+    $('tabStrip').classList.remove('reorder-on');
+    $('reorderBtn').setAttribute('aria-pressed', 'false');
+    $('reorderBtn').textContent = '↕ 탭 순서';
+    renderTabs();
+  }
+  if (!on && state.catEdit) {
+    state.catEdit = false;
+    $('catEditBtn').textContent = '카테고리 편집';
+    renderChips();
+  }
+}
+
 /* RTDB 스냅샷 값을 타일 배열로 정규화한다 (없음·객체 → 배열). */
 function fbTilesArray(val) {
   if (Array.isArray(val)) return val;
@@ -604,7 +677,11 @@ function persistOnce(changedTabIds, removedTabIds) {
   }).then(function () {
     state.dataVersion = meta.dataVersion;
   }).catch(function (err) {
-    toast('Firebase 저장에 실패했어요. 네트워크를 확인하고 다시 시도해 주세요. (' + (err && err.message || err) + ')');
+    if (err && err.code === 'PERMISSION_DENIED') {
+      toast('로그인해야 저장할 수 있어요. 로그인하고 다시 시도해 주세요.');
+    } else {
+      toast('Firebase 저장에 실패했어요. 네트워크를 확인하고 다시 시도해 주세요. (' + (err && err.message || err) + ')');
+    }
     throw err;
   });
 }
@@ -1131,12 +1208,14 @@ function tileHtml(tile) {
   }
   // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
   // 미러 타일(트렁크)은 보기만 — 수정·삭제는 트렁크에서 한다
+  // 로그인 전에는 수정·삭제 버튼을 아예 안 그린다 (편집은 Don만)
   // 즐겨찾기 별은 하단 툴바가 길어져서 왼쪽 위 오버레이로 둔다 (tile-fav)
+  var canEdit = isSignedIn();
   var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
     (tile.mirror ? '' :
       (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
-      '<button type="button" class="tile-act" data-act="edit">수정</button>' +
-      '<button type="button" class="tile-act danger" data-act="del">삭제</button>');
+      (canEdit ? '<button type="button" class="tile-act" data-act="edit">수정</button>' +
+      '<button type="button" class="tile-act danger" data-act="del">삭제</button>' : ''));
   var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
   var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
@@ -1248,11 +1327,13 @@ function groupOrderOf(tabId) {
   return groups;
 }
 function saveGroupOrder(tabId, order) {
+  if (!requireAuth()) return;
   var tab = tabById(tabId);
   if (tab) tab.groupOrder = order.slice();
   saveTabsMeta();
 }
 function renameGroup(oldName, newName) {
+  if (!requireAuth()) return;
   var tabId = state.activeTabId;
   if (!newName || newName === oldName) return;
   if (oldName === '(그룹 없음)') { toast('그룹 없음은 이름을 바꿀 수 없어요'); return; }
@@ -1273,6 +1354,7 @@ function renameGroup(oldName, newName) {
   toast('카테고리 이름을 바꿨어요');
 }
 function moveGroup(name, dir) {
+  if (!requireAuth()) return;
   var tabId = state.activeTabId;
   var order = groupOrderOf(tabId);
   var idx = order.indexOf(name);
@@ -1420,6 +1502,7 @@ function selectTab(tabId, focusSearch) {
 
 /* 탭 추가 (프로토타입의 탭 줄 + 버튼과 동일). 새 탭은 RTDB에 바로 저장된다. */
 function addTab(name) {
+  if (!requireAuth()) return;
   name = (name || '').trim();
   if (!name) return;
   var maxId = state.tabs.reduce(function (m, t) { return Math.max(m, t.id); }, 0);
@@ -1434,6 +1517,7 @@ function addTab(name) {
 
 /* 탭 이름 변경 (프로토타입의 탭 정보 행과 동일). 이름은 tabs 메타로 바로 저장된다. */
 function renameTab(tabId) {
+  if (!requireAuth()) return;
   var tab = tabById(tabId);
   if (!tab) return;
   var name = window.prompt('탭 이름 변경', tab.name);
@@ -1449,6 +1533,7 @@ function renameTab(tabId) {
 /* 탭별 보기/더보기 전환 (탭 순서 편집 화면에서 탭 옆 버튼으로 바꾼다).
    더보기 소속은 tabs 메타의 more 플래그로 바로 저장된다. */
 function toggleTabMore(tabId) {
+  if (!requireAuth()) return;
   var tab = tabById(tabId);
   if (!tab) return;
   tab.more = !tab.more;
@@ -1460,6 +1545,7 @@ function toggleTabMore(tabId) {
 /* 탭 삭제 (프로토타입의 탭 정보 행과 동일).
    RTDB에서 탭 메타와 타일 노드를 함께 지운다 (청크 탭은 두 청크 모두). */
 function deleteTab(tabId) {
+  if (!requireAuth()) return;
   var tab = tabById(tabId);
   if (!tab) return;
   var count = tileCountOf(tab);
@@ -1597,6 +1683,7 @@ function fallbackCopy(text) {
 
 /* ---------- 편집 ---------- */
 function openEdit(tile) {
+  if (!requireAuth()) return;
   if (tile && tile.mirror) { toast('트렁크에서 가져온 타일은 트렁크에서 수정해요'); return; }
   state.editing = tile ? { tabId: tile.tabId, id: tile.id } : { tabId: state.activeTabId, id: null };
   state.pendingThumb = null;
@@ -1615,6 +1702,7 @@ function openEdit(tile) {
 }
 function saveEdit(e) {
   e.preventDefault();
+  if (!requireAuth()) { closeModal('editModal'); return; }
   var name = $('fName').value.trim();
   var prompt = $('fPrompt').value.trim();
   if (!name || !prompt) { toast('이름과 프롬프트는 필수예요'); return; }
@@ -1649,6 +1737,7 @@ function saveEdit(e) {
   toast(state.editing.id != null ? '수정했어요' : '추가했어요');
 }
 function deleteTile(tile) {
+  if (!requireAuth()) return;
   tile = tile || state.detailTile;
   if (!tile) return;
   if (tile.mirror) { toast('트렁크에서 가져온 타일은 여기서 삭제할 수 없어요'); return; }
@@ -1806,6 +1895,7 @@ function setupReorder() {
     d.el.classList.remove('drag-src');
     strip.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('drop-before', 'drop-after'); });
     if (d.active && d.targetId != null && d.targetId !== d.id) {
+      if (!isSignedIn()) { renderTabs(); return; }
       var order = state.tabOrder.slice();
       order.splice(order.indexOf(d.id), 1);
       var at = order.indexOf(d.targetId);
@@ -1884,6 +1974,54 @@ function init() {
   $('settingsBtn').addEventListener('click', function () {
     openModal('settingsModal');
   });
+  // 로그인 (Firebase Auth) — 편집은 Don만. 보기는 로그인 없이도 된다.
+  try {
+    var _auth = fbAuthInit();
+    renderAuthBtn();
+    updateEditVisibility();
+    _auth.onAuthStateChanged(function () {
+      renderAuthBtn();
+      updateEditVisibility();
+      renderGrid();
+      refreshGlobalIfVisible();
+    });
+  } catch (e) {
+    renderAuthBtn();
+    updateEditVisibility();
+  }
+  $('authBtn').addEventListener('click', function () {
+    try {
+      if (isSignedIn()) {
+        fbAuthInit().signOut();
+        toast('로그아웃했어요');
+      } else {
+        openModal('authModal');
+        var em = $('authEmail'); if (em) em.focus();
+      }
+    } catch (e) {
+      toast('Firebase Auth를 불러오지 못했어요. 네트워크를 확인하고 다시 열어 주세요.');
+    }
+  });
+  $('authForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = $('authEmail').value.trim();
+    var pass = $('authPass').value;
+    if (!email || !pass) { authShowError('이메일과 비밀번호를 입력해요'); return; }
+    $('authError').classList.add('hidden');
+    try {
+      fbAuthInit().signInWithEmailAndPassword(email, pass).then(function () {
+        $('authPass').value = '';
+        closeModal('authModal');
+        toast('로그인했어요');
+      }).catch(function (err) {
+        $('authPass').value = '';
+        authShowError(authErrMsg(err));
+      });
+    } catch (err2) {
+      $('authPass').value = '';
+      authShowError('Firebase Auth를 불러오지 못했어요. 네트워크를 확인하고 다시 열어 주세요.');
+    }
+  });
   $('moreBtn').addEventListener('click', function () {
     var m = $('moreMenu');
     var open = m.classList.toggle('hidden');
@@ -1896,6 +2034,7 @@ function init() {
     }
   });
   $('reorderBtn').addEventListener('click', function () {
+    if (!state.reorderMode && !requireAuth()) return;
     state.reorderMode = !state.reorderMode;
     $('reorderBtn').setAttribute('aria-pressed', String(state.reorderMode));
     $('tabStrip').classList.toggle('reorder-on', state.reorderMode);
