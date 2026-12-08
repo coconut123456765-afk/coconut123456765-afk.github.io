@@ -2504,6 +2504,21 @@ var GUIDE_DEFAULT_SHOTS = [
 ];
 var GUIDE_PALETTE = ["#d9a514","#deb51f","#e3b62c","#eccb4a","#eed250","#f2d96e","#f7e58e","#c9971a","#e8c33a","#f0d060"];
 
+/* Focus on — 신체 부위만 보이는 프레이밍 (2026-12-09 Don 요청: 하체만·발만·가슴만·허리만 + 얼굴만·손만·다리만).
+   일반 샷과 달리 band(위~아래 구간)이다: yTop~yBottom 구간만 보인다.
+   일반 샷의 정렬·yBounds 규칙이 band에는 안 맞아서 별도 배열로 관리한다. */
+var GUIDE_FOCUS_LS_KEY = 'vault-framing-focus';
+var GUIDE_DEFAULT_FOCUS = [
+  { ko:"얼굴만", tag:"face",       cut:"얼굴",     desc:"얼굴만 크게 보이는 샷",        yTop:45,  yBottom:108, xHalf:45, color:"#e67e22", width:2.5 },
+  { ko:"가슴만", tag:"breasts",    cut:"가슴",     desc:"가슴만 보이는 샷",            yTop:130, yBottom:240, xHalf:75, color:"#af7ac5", width:2.5 },
+  { ko:"허리만", tag:"midriff",    cut:"허리",     desc:"허리만 보이는 샷",            yTop:240, yBottom:340, xHalf:70, color:"#48c9b0", width:2.5 },
+  { ko:"하체만", tag:"lower body", cut:"허리~발끝", desc:"허리 아래 하체만 보이는 샷",   yTop:300, yBottom:658, xHalf:90, color:"#2e86c1", width:2.5 },
+  { ko:"손만",   tag:"hands",      cut:"손",       desc:"손만 보이는 샷",              yTop:318, yBottom:340, xHalf:85, color:"#e74c3c", width:2.5 },
+  { ko:"다리만", tag:"legs",       cut:"다리",     desc:"다리만 보이는 샷",            yTop:342, yBottom:658, xHalf:70, color:"#27ae60", width:2.5 },
+  { ko:"발만",   tag:"feet",       cut:"발",       desc:"발만 크게 보이는 샷",          yTop:615, yBottom:658, xHalf:70, color:"#8e44ad", width:2.5 },
+];
+var GUIDE_FOCUS_PALETTE = ["#e67e22","#af7ac5","#48c9b0","#2e86c1","#e74c3c","#27ae60","#8e44ad","#d35400","#7d3c98","#16a085"];
+
 function guideClone(o){ return JSON.parse(JSON.stringify(o)); }
 
 function guideLoadPreset(){
@@ -2530,6 +2545,32 @@ function guideLoadPreset(){
 }
 
 var guideShots = guideLoadPreset();
+
+function guideLoadFocus(){
+  try{
+    var raw = localStorage.getItem(GUIDE_FOCUS_LS_KEY);
+    if(!raw) return guideClone(GUIDE_DEFAULT_FOCUS);
+    var arr = JSON.parse(raw);
+    if(!Array.isArray(arr) || arr.length === 0 || arr.length > 30) return guideClone(GUIDE_DEFAULT_FOCUS);
+    var ok = arr.every(function(s){
+      return s && typeof s.ko === "string" && typeof s.tag === "string" && s.tag.length > 0
+        && typeof s.cut === "string" && typeof s.desc === "string"
+        && isFinite(+s.yTop) && isFinite(+s.yBottom) && isFinite(+s.xHalf) && typeof s.color === "string";
+    });
+    if(!ok) return guideClone(GUIDE_DEFAULT_FOCUS);
+    return arr.map(function(s){
+      var yT = Math.max(GUIDE_FRAME_TOP, Math.min(GUIDE_Y_MAX, +s.yTop));
+      var yB = Math.max(GUIDE_Y_MIN, Math.min(GUIDE_Y_MAX, +s.yBottom));
+      if(yT >= yB) yB = Math.min(GUIDE_Y_MAX, yT + 20);
+      return { ko:String(s.ko), tag:String(s.tag), cut:String(s.cut), desc:String(s.desc),
+        yTop: yT, yBottom: yB,
+        xHalf: Math.max(20, Math.min(200, +s.xHalf)),
+        color: s.color, width: (isFinite(+s.width) ? +s.width : 2.5) };
+    });
+  }catch(e){ return guideClone(GUIDE_DEFAULT_FOCUS); }
+}
+
+var guideFocus = guideLoadFocus();
 var guideEditMode = false;
 var guideDirty = false;
 
@@ -2564,6 +2605,54 @@ function guideSelectShot(i){
   guideFlashClass(row, "guide-row-flash", 900);
   var inp = row.querySelector('input[data-field="ko"]');
   if(inp) inp.focus({preventScroll:true});
+}
+
+function guideSelectFocus(i){
+  var row = guideTB.querySelector('tr[data-fidx="' + i + '"]');
+  if(!row) return;
+  row.scrollIntoView({behavior:"smooth", block:"center"});
+  guideFlashClass(row, "guide-row-flash", 900);
+  var inp = row.querySelector('input[data-field="ko"]');
+  if(inp) inp.focus({preventScroll:true});
+}
+
+/* Focus on band — 도면에 그 부위 구간만 band(위~아래)로 표시한다.
+   기존 프레임과 같은 rect 형태(색 테두리)이고, 위·아래 모서리와 양옆을 누르면 태그가 복사된다. */
+function guideRenderFocusFrames(){
+  guideFocus.forEach(function(s, i){
+    var r = guideEl("rect", {
+      x: GUIDE_CX - s.xHalf, y: s.yTop,
+      width: s.xHalf * 2, height: s.yBottom - s.yTop,
+      fill: s.color, "fill-opacity": 0, stroke: s.color, "stroke-width": s.width, rx: 3
+    });
+    guideGF.appendChild(r);
+    var x0 = GUIDE_CX - s.xHalf, x1 = GUIDE_CX + s.xHalf;
+    function bindHit(elm){
+      elm.setAttribute("class", "guide-copyable");
+      elm.addEventListener("click", function(){
+        if(guideEditMode){ guideSelectFocus(i); return; }
+        copyText(guideFocus[i].tag, "복사됨: " + guideFocus[i].tag);
+        guideFlashClass(r, "guide-frame-flash", 600);
+      });
+      guideGF.appendChild(elm);
+    }
+    bindHit(guideEl("line", {
+      x1: x0, y1: s.yTop, x2: x1, y2: s.yTop,
+      stroke: "#000", "stroke-opacity": 0, "stroke-width": 24,
+      "pointer-events": "stroke"
+    }));
+    bindHit(guideEl("line", {
+      x1: x0, y1: s.yBottom, x2: x1, y2: s.yBottom,
+      stroke: "#000", "stroke-opacity": 0, "stroke-width": 32,
+      "pointer-events": "stroke"
+    }));
+    bindHit(guideEl("path", {
+      d: "M " + x0 + " " + s.yTop + " L " + x0 + " " + s.yBottom +
+         " M " + x1 + " " + s.yTop + " L " + x1 + " " + s.yBottom,
+      fill: "none", stroke: "#000", "stroke-opacity": 0, "stroke-width": 4,
+      "pointer-events": "stroke"
+    }));
+  });
 }
 
 function guideRenderFrames(){
@@ -2607,6 +2696,11 @@ function guideRenderRuler(){
     var t = guideText(254, s.yBottom + 5, {"text-anchor":"end", "font-size":15, "class":"guide-ruler-label"});
     t.textContent = s.cut;
     guideGR.appendChild(t);
+  });
+  /* Focus on band — 위·아래 경계에만 색 눈금 (글자는 표에 있어서 겹침 방지) */
+  guideFocus.forEach(function(s){
+    guideGR.appendChild(guideEl("line", {x1:262, y1:s.yTop, x2:279, y2:s.yTop, stroke:s.color, "stroke-width":2.5}));
+    guideGR.appendChild(guideEl("line", {x1:262, y1:s.yBottom, x2:279, y2:s.yBottom, stroke:s.color, "stroke-width":2.5}));
   });
 }
 
@@ -2664,6 +2758,7 @@ function guideRenderTable(){
       });
       guideTB.appendChild(tr);
     });
+    guideRenderFocusRows(false);
     return;
   }
   guideTH.innerHTML = '<tr><th style="width:44px">색</th><th>샷</th><th>Danbooru 태그</th><th>자르는 위치</th><th>설명</th><th>자르는 높이</th><th>순서</th><th>삭제</th></tr>';
@@ -2707,9 +2802,142 @@ function guideRenderTable(){
     tr.querySelector('[data-act="del"]').addEventListener("click", function(){ guideDeleteShot(i); });
     guideTB.appendChild(tr);
   });
+  guideRenderFocusRows(true);
 }
 
-function guideRenderDiagram(){ guideRenderFrames(); guideRenderRuler(); guideRenderCallouts(); }
+/* Focus on 표 — 일반 샷 뒤에 섹션으로 붙인다. 보기 모드에서는 클릭 시 태그 복사,
+   편집 모드에서는 이름·태그·위치·설명 + 위/아래 경계 조절 + 순서·삭제. */
+function guideRenderFocusRows(edit){
+  if(!guideFocus.length) return;
+  var cols = edit ? 8 : 5;
+  var sec = document.createElement("tr");
+  sec.setAttribute("class", "guide-section-row");
+  sec.innerHTML = '<td colspan="' + cols + '">Focus on — 신체 부위만 보이는 샷</td>';
+  guideTB.appendChild(sec);
+  guideFocus.forEach(function(s, i){
+    var tr = document.createElement("tr");
+    tr.setAttribute("data-fidx", i);
+    if(!edit){
+      tr.setAttribute("class", "guide-copyable");
+      tr.innerHTML =
+        '<td><span class="guide-sw" style="background:' + esc(s.color) + '"></span></td>' +
+        '<td class="guide-ko">' + esc(s.ko) + '</td>' +
+        '<td><span class="guide-tag">' + esc(s.tag) + '</span></td>' +
+        '<td class="guide-cut">' + esc(s.cut) + '</td>' +
+        '<td>' + esc(s.desc) + '</td>';
+      tr.addEventListener("click", function(){
+        copyText(guideFocus[i].tag, "복사됨: " + guideFocus[i].tag);
+        guideFlashClass(tr, "guide-row-flash", 600);
+      });
+    }else{
+      tr.innerHTML =
+        '<td><span class="guide-sw" style="background:' + esc(s.color) + '"></span></td>' +
+        '<td><input class="guide-cell-input" data-field="ko" value="' + esc(s.ko) + '"></td>' +
+        '<td><input class="guide-cell-input guide-tag-input" data-field="tag" value="' + esc(s.tag) + '"></td>' +
+        '<td><input class="guide-cell-input" data-field="cut" value="' + esc(s.cut) + '"></td>' +
+        '<td><input class="guide-cell-input" data-field="desc" value="' + esc(s.desc) + '"></td>' +
+        '<td><div class="guide-yctl">' +
+          '<div class="guide-yctl-row"><span class="guide-yctl-label">위</span>' +
+          '<input type="number" class="guide-num-input" data-field="yTop" value="' + s.yTop + '" min="' + GUIDE_FRAME_TOP + '" max="' + GUIDE_Y_MAX + '">' +
+          '<input type="range" data-field="yTopSlider" min="' + GUIDE_FRAME_TOP + '" max="' + GUIDE_Y_MAX + '" step="1" value="' + s.yTop + '"></div>' +
+          '<div class="guide-yctl-row"><span class="guide-yctl-label">아래</span>' +
+          '<input type="number" class="guide-num-input" data-field="yBottom" value="' + s.yBottom + '" min="' + GUIDE_FRAME_TOP + '" max="' + GUIDE_Y_MAX + '">' +
+          '<input type="range" data-field="yBottomSlider" min="' + GUIDE_FRAME_TOP + '" max="' + GUIDE_Y_MAX + '" step="1" value="' + s.yBottom + '"></div>' +
+        '</div></td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="guide-mini-btn" data-act="up" title="위로"' + (i === 0 ? ' disabled' : '') + '>↑</button> ' +
+          '<button class="guide-mini-btn" data-act="down" title="아래로"' + (i === guideFocus.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '</td>' +
+        '<td><button class="guide-mini-btn danger" data-act="del" title="삭제">✕</button></td>';
+      tr.querySelectorAll('input[data-field="ko"], input[data-field="tag"], input[data-field="cut"], input[data-field="desc"]').forEach(function(inp){
+        inp.addEventListener("input", function(){
+          guideFocus[i][inp.getAttribute("data-field")] = inp.value;
+          guideMarkDirty();
+          guideRenderDiagram();
+        });
+      });
+      var numT = tr.querySelector('input[data-field="yTop"]');
+      var sldT = tr.querySelector('input[data-field="yTopSlider"]');
+      var numB = tr.querySelector('input[data-field="yBottom"]');
+      var sldB = tr.querySelector('input[data-field="yBottomSlider"]');
+      numT.addEventListener("change", function(){ guideSetFocusTop(i, parseFloat(numT.value)); numT.value = guideFocus[i].yTop; });
+      sldT.addEventListener("input", function(){ guideSetFocusTop(i, parseFloat(sldT.value)); });
+      numB.addEventListener("change", function(){ guideSetFocusBottom(i, parseFloat(numB.value)); numB.value = guideFocus[i].yBottom; });
+      sldB.addEventListener("input", function(){ guideSetFocusBottom(i, parseFloat(sldB.value)); });
+      tr.querySelector('[data-act="up"]').addEventListener("click", function(){ guideMoveFocus(i, -1); });
+      tr.querySelector('[data-act="down"]').addEventListener("click", function(){ guideMoveFocus(i, 1); });
+      tr.querySelector('[data-act="del"]').addEventListener("click", function(){ guideDeleteFocus(i); });
+    }
+    guideTB.appendChild(tr);
+  });
+}
+
+function guideSetFocusTop(i, v){
+  if(!isFinite(v)) v = guideFocus[i].yTop;
+  v = Math.max(GUIDE_FRAME_TOP, Math.min(guideFocus[i].yBottom - 10, Math.round(v)));
+  guideFocus[i].yTop = v;
+  guideMarkDirty();
+  guideRenderDiagram();
+  guideSyncFocusControls();
+}
+function guideSetFocusBottom(i, v){
+  if(!isFinite(v)) v = guideFocus[i].yBottom;
+  v = Math.max(guideFocus[i].yTop + 10, Math.min(GUIDE_Y_MAX, Math.round(v)));
+  guideFocus[i].yBottom = v;
+  guideMarkDirty();
+  guideRenderDiagram();
+  guideSyncFocusControls();
+}
+function guideSyncFocusControls(){
+  var active = document.activeElement;
+  guideTB.querySelectorAll("tr[data-fidx]").forEach(function(tr){
+    var j = parseInt(tr.getAttribute("data-fidx"), 10);
+    var numT = tr.querySelector('input[data-field="yTop"]');
+    var sldT = tr.querySelector('input[data-field="yTopSlider"]');
+    var numB = tr.querySelector('input[data-field="yBottom"]');
+    var sldB = tr.querySelector('input[data-field="yBottomSlider"]');
+    if(!numT || !sldT || !numB || !sldB) return;
+    sldT.value = guideFocus[j].yTop; sldB.value = guideFocus[j].yBottom;
+    if(numT !== active) numT.value = guideFocus[j].yTop;
+    if(numB !== active) numB.value = guideFocus[j].yBottom;
+  });
+}
+function guideNextFocusColor(){
+  for(var k = 0; k < GUIDE_FOCUS_PALETTE.length; k++){
+    if(!guideFocus.some(function(s){ return s.color === GUIDE_FOCUS_PALETTE[k]; })) return GUIDE_FOCUS_PALETTE[k];
+  }
+  return GUIDE_FOCUS_PALETTE[guideFocus.length % GUIDE_FOCUS_PALETTE.length];
+}
+function guideAddFocus(){
+  guideFocus.push({ ko:"새 Focus on", tag:"new focus", cut:"—", desc:"새 Focus on 설명", yTop:200, yBottom:300, xHalf:70, color:guideNextFocusColor(), width:2.5 });
+  guideMarkDirty();
+  guideRenderAll();
+  var i = guideFocus.length - 1;
+  var row = guideTB.querySelector('tr[data-fidx="' + i + '"]');
+  if(row){
+    row.scrollIntoView({behavior:"smooth", block:"center"});
+    guideFlashClass(row, "guide-row-flash", 900);
+    var inp = row.querySelector('input[data-field="ko"]');
+    if(inp){ inp.focus(); inp.select(); }
+  }
+}
+function guideDeleteFocus(i){
+  if(!confirm("“" + guideFocus[i].ko + "” Focus on 항목을 삭제할까요?")) return;
+  guideFocus.splice(i, 1);
+  guideMarkDirty();
+  guideRenderAll();
+}
+function guideMoveFocus(i, dir){
+  var j = i + dir;
+  if(j < 0 || j >= guideFocus.length) return;
+  var t = guideFocus[i]; guideFocus[i] = guideFocus[j]; guideFocus[j] = t;
+  guideMarkDirty();
+  guideRenderAll();
+  var row = guideTB.querySelector('tr[data-fidx="' + j + '"]');
+  if(row){ row.scrollIntoView({behavior:"smooth", block:"center"}); guideFlashClass(row, "guide-row-flash", 600); }
+}
+
+function guideRenderDiagram(){ guideRenderFrames(); guideRenderFocusFrames(); guideRenderRuler(); guideRenderCallouts(); }
 function guideRenderAll(){ guideRenderDiagram(); guideRenderTable(); guideUpdateToolbar(); }
 
 function guideSetYBottom(i, v){
@@ -2742,6 +2970,7 @@ function guideMarkDirty(){
 function guideSavePreset(){
   try{
     localStorage.setItem(GUIDE_LS_KEY, JSON.stringify(guideShots));
+    localStorage.setItem(GUIDE_FOCUS_LS_KEY, JSON.stringify(guideFocus));
     guideDirty = false;
     guideUpdateToolbar();
     toast("저장됨");
@@ -2755,7 +2984,7 @@ function guideResetPreset(){
   if(!guideResetArmed){
     guideResetArmed = true;
     if(btn){ btn.textContent = "정말 되돌릴까요?"; btn.classList.remove("btn-ghost"); btn.classList.add("btn-danger"); }
-    toast("한 번 더 누르면 기본 7개로 되돌립니다");
+    toast("한 번 더 누르면 기본값으로 되돌립니다");
     clearTimeout(guideResetTimer);
     guideResetTimer = setTimeout(function(){
       guideResetArmed = false;
@@ -2767,11 +2996,12 @@ function guideResetPreset(){
   clearTimeout(guideResetTimer);
   guideResetArmed = false;
   if(btn){ btn.textContent = "원래대로"; btn.classList.add("btn-ghost"); btn.classList.remove("btn-danger"); }
-  try{ localStorage.removeItem(GUIDE_LS_KEY); }catch(e){}
+  try{ localStorage.removeItem(GUIDE_LS_KEY); localStorage.removeItem(GUIDE_FOCUS_LS_KEY); }catch(e){}
   guideShots = guideClone(GUIDE_DEFAULT_SHOTS);
+  guideFocus = guideClone(GUIDE_DEFAULT_FOCUS);
   guideDirty = false;
   guideRenderAll();
-  toast("기본 7개로 되돌렸습니다");
+  toast("기본값으로 되돌렸습니다");
 }
 function guideNextColor(){
   for(var k = 0; k < GUIDE_PALETTE.length; k++){
@@ -2823,6 +3053,7 @@ function guideUpdateToolbar(){
   $('guideDirtyMark').hidden = !(guideEditMode && guideDirty);
   $('guideEditHint').hidden = !guideEditMode;
   $('guideAddBtn').hidden = !guideEditMode;
+  $('guideAddFocusBtn').hidden = !guideEditMode;
 }
 function guideSetEditMode(m){
   guideEditMode = m;
@@ -2835,12 +3066,62 @@ function guideSetEditMode(m){
   guideRenderAll();
 }
 
-/* 접기/펼치기 — 상태는 localStorage(vault-guide-open)에 저장, 접힌 상태가 기본 */
-function guideSetOpen(open){
+/* 접기/펼치기 — 상태는 localStorage(vault-guide-open)에 저장, 접힌 상태가 기본.
+   guideApplyTopVisual은 화면 표시만 바꾸고(플로팅 패널이 열렸을 때 맨 위 토글 모양을 접힌 상태로 둘 때 쓴다),
+   guideSetOpen은 표시 + 저장까지 한다. */
+function guideApplyTopVisual(open){
   $('guideBody').hidden = !open;
   $('guideToggle').setAttribute('aria-expanded', String(open));
   $('guideToggleArrow').textContent = open ? '▾' : '▸';
+}
+function guideSetOpen(open){
+  guideApplyTopVisual(open);
   try{ localStorage.setItem(GUIDE_OPEN_KEY, open ? '1' : '0'); }catch(e){}
+}
+function guideStoredTopOpen(){
+  try{ return localStorage.getItem(GUIDE_OPEN_KEY) === '1'; }catch(e){ return false; }
+}
+
+/* 구도·앵글 플로팅 패널 — 스크롤 중에도 가이드를 쓸 수 있게 (2026-12-09 Don 요청).
+   guideBody 노드 자체를 플로팅 패널로 옮겨 보여준다 (복사본이 아니라 같은 노드라
+   도면·표·복사·편집이 그대로 동작한다). 맨 위 접이식 패널은 그대로 둔다.
+   위치는 즐겨찾기 리모콘처럼 좌/우로 바꿀 수 있고, 열림 상태와 위치를 저장한다. */
+var GUIDE_FLOAT_OPEN_KEY = 'vault-guide-float-open';
+var GUIDE_FLOAT_SIDE_KEY = 'vault-guide-float-side';
+var guideFloatOpen = false;
+
+function guideFloatStoredOpen(){
+  try{ return localStorage.getItem(GUIDE_FLOAT_OPEN_KEY) === '1'; }catch(e){ return false; }
+}
+function guideFloatStoredSide(){
+  try{ return localStorage.getItem(GUIDE_FLOAT_SIDE_KEY) === 'right' ? 'right' : 'left'; }catch(e){ return 'left'; }
+}
+function guideFloatApplySide(side){
+  var f = $('guideFloat');
+  if(!f) return;
+  f.classList.toggle('right', side === 'right');
+  f.classList.toggle('left', side !== 'right');
+  try{ localStorage.setItem(GUIDE_FLOAT_SIDE_KEY, side); }catch(e){}
+}
+function guideFloatSetOpen(open){
+  var f = $('guideFloat'), panel = $('guideFloatPanel'), body = $('guideBody'), host = $('guideFloatBody');
+  if(!f || !panel || !body || !host) return;
+  if(open === guideFloatOpen) return;
+  guideFloatOpen = open;
+  try{ localStorage.setItem(GUIDE_FLOAT_OPEN_KEY, open ? '1' : '0'); }catch(e){}
+  $('guideFloatBtn').setAttribute('aria-expanded', String(open));
+  if(open){
+    host.appendChild(body);
+    body.hidden = false;
+    panel.hidden = false;
+    f.classList.add('open');
+    guideApplyTopVisual(false);
+  }else{
+    $('guidePanel').appendChild(body);
+    panel.hidden = true;
+    f.classList.remove('open');
+    guideApplyTopVisual(guideStoredTopOpen());
+  }
 }
 
 function initGuide(){
@@ -2848,6 +3129,12 @@ function initGuide(){
   guideTB = $('guideLegendBody'); guideTH = $('guideLegendHead');
   if(!guideGF || !guideTB) return;
   $('guideToggle').addEventListener('click', function(){
+    if(guideFloatOpen){
+      var stored = guideStoredTopOpen();
+      guideFloatSetOpen(false);
+      guideSetOpen(!stored);
+      return;
+    }
     guideSetOpen($('guideBody').hidden);
   });
   $('guideEditToggle').addEventListener('click', function(){ guideSetEditMode(true); });
@@ -2858,10 +3145,19 @@ function initGuide(){
   $('guideSaveBtn').addEventListener('click', guideSavePreset);
   $('guideResetBtn').addEventListener('click', guideResetPreset);
   $('guideAddBtn').addEventListener('click', guideAddShot);
-  var open = false;
-  try{ open = localStorage.getItem(GUIDE_OPEN_KEY) === '1'; }catch(e){}
+  $('guideAddFocusBtn').addEventListener('click', guideAddFocus);
+  /* 플로팅 패널 */
+  $('guideFloatBtn').addEventListener('click', function(){ guideFloatSetOpen(!guideFloatOpen); });
+  $('guideFloatClose').addEventListener('click', function(){ guideFloatSetOpen(false); });
+  $('guideFloatSide').addEventListener('click', function(){
+    var isRight = $('guideFloat').classList.contains('right');
+    guideFloatApplySide(isRight ? 'left' : 'right');
+  });
+  guideFloatApplySide(guideFloatStoredSide());
+  var open = guideStoredTopOpen();
   guideSetOpen(open);
   guideRenderAll();
+  if(guideFloatStoredOpen()) guideFloatSetOpen(true);
 }
 
 document.addEventListener('DOMContentLoaded', init);
