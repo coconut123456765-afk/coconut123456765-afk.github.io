@@ -80,7 +80,10 @@ var state = {
   pendingThumb: null,  // {key, dataUrl, size, note}
   detailTile: null,
   trunkTiles: [],      // 트렁크 미러 타일 (의상 탭 표시용, 저장 대상 아님)
-  trunkLoaded: false   // 미러 파일 로드 완료 여부
+  trunkLoaded: false,  // 미러 파일 로드 완료 여부
+  mirrorSource: 'none', // 미러 출처: live(직접 받음) · cache(저장본) · stale(오래된 저장본) · none(없음)
+  mirrorCacheAt: 0,     // 저장본을 받은 시각 (ms)
+  mirrorRefreshing: false // 미러 새로 받는 중인지
 };
 
 var $ = function (id) { return document.getElementById(id); };
@@ -701,8 +704,55 @@ function trunkDocToTile(doc, i) {
     trunkDocId: docId
   };
 }
-function loadTrunkMirror() {
-  if (state.trunkLoaded) return Promise.resolve(state.trunkTiles || []);
+/* ---------- 트렁크 미러 캐시 (IndexedDB) ----------
+   의상 탭을 열 때마다 Firestore 전체(1,245개 문서)를 다시 받으면
+   하루 읽기 할당량(무료 5만 회)을 금방 쓴다 — 2026-12-08 429로 미러 중단.
+   그래서 미러 타일을 IndexedDB에 저장해두고 6시간 안에는 저장본을 쓴다.
+   localStorage는 5MB 상한이라 10MB짜리 미러를 못 담는다. */
+var MIRROR_CACHE_TTL = 6 * 3600 * 1000; // 6시간
+var MIRROR_CACHE_DB = 'vault-mirror-cache';
+var MIRROR_CACHE_KEY = 'trunkMirror';
+function mirrorDb() {
+  return new Promise(function (resolve, reject) {
+    if (!window.indexedDB) { reject(new Error('IndexedDB 없음')); return; }
+    var req = window.indexedDB.open(MIRROR_CACHE_DB, 1);
+    req.onupgradeneeded = function () {
+      if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+    };
+    req.onsuccess = function () { resolve(req.result); };
+    req.onerror = function () { reject(req.error || new Error('IndexedDB 열기 실패')); };
+  });
+}
+function mirrorCacheGet() {
+  return mirrorDb().then(function (db) {
+    return new Promise(function (resolve) {
+      var tx = db.transaction('kv', 'readonly');
+      var req = tx.objectStore('kv').get(MIRROR_CACHE_KEY);
+      req.onsuccess = function () { resolve(req.result || null); };
+      req.onerror = function () { resolve(null); };
+    });
+  }).catch(function () { return null; });
+}
+function mirrorCachePut(tiles) {
+  return mirrorDb().then(function (db) {
+    return new Promise(function (resolve) {
+      var tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put({ savedAt: Date.now(), tiles: tiles }, MIRROR_CACHE_KEY);
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { resolve(false); };
+    });
+  }).catch(function () { return false; });
+}
+function mirrorCacheAgeText(savedAt) {
+  var m = Math.max(0, Math.round((Date.now() - savedAt) / 60000));
+  if (m < 1) return '방금';
+  if (m < 60) return m + '분 전';
+  var h = Math.round(m / 60);
+  if (h < 24) return h + '시간 전';
+  return Math.round(h / 24) + '일 전';
+}
+/* Firestore에서 미러 타일을 직접 받는다 (429 등 일시적 오류면 최대 3번 재시도: 5초, 15초, 45초). */
+function fetchTrunkTiles() {
   var all = [];
   var url = TRUNK_FIRESTORE_URL + '?pageSize=1000&key=' + TRUNK_FIREBASE_API_KEY;
   function fetchPage(u) {
@@ -714,8 +764,6 @@ function loadTrunkMirror() {
       if (d.nextPageToken) return fetchPage(TRUNK_FIRESTORE_URL + '?pageSize=1000&pageToken=' + encodeURIComponent(d.nextPageToken) + '&key=' + TRUNK_FIREBASE_API_KEY);
     });
   }
-  // 429(요청 과다) 등 일시적 오류면 잠시 뒤 다시 시도한다 (최대 3번: 5초, 15초, 45초).
-  // 새로고침을 연달아 하면 Firestore가 429를 내고 미러가 안 뜨므로, 바로 포기하지 않고 기다렸다가 재시도한다.
   var delays = [5000, 15000, 45000];
   var attempt = 0;
   function tryLoad() {
@@ -742,15 +790,85 @@ function loadTrunkMirror() {
       var f = doc.fields || {};
       return fsStr(f, 'cat') === 'outfit' && fsStr(f, 'sub') !== 'underwear';
     });
-    state.trunkTiles = general.map(trunkDocToTile);
-    state.trunkLoaded = true;
-    return state.trunkTiles;
+    return general.map(trunkDocToTile);
+  });
+}
+/* 뒤에서 미러를 새로 받는다 (오래된 저장본을 보여주는 동안). 동시에 한 번만. */
+function refreshTrunkInBackground() {
+  if (state.mirrorRefreshing) return Promise.resolve(state.trunkTiles || []);
+  state.mirrorRefreshing = true;
+  return fetchTrunkTiles().then(function (tiles) {
+    state.trunkTiles = tiles;
+    state.mirrorSource = 'live';
+    state.mirrorCacheAt = Date.now();
+    mirrorCachePut(tiles);
+    renderAll();
+    return tiles;
   }).catch(function (err) {
-    state.trunkTiles = [];
-    state.trunkLoaded = true; // 재시도 3번까지 다 실패한 뒤에는 포기 (새로고침하면 다시 시도)
-    if (window.console && console.warn) console.warn('트렁크 미러 로드 실패:', err);
-    toast('트렁크 미러를 불러오지 못했어요 — 잠시 뒤 새로고침해 보세요 (의상 42개만 보여요)');
-    return [];
+    if (window.console && console.warn) console.warn('트렁크 미러 새로고침 실패, 저장본 유지:', err);
+    toast('미러 최신본을 못 받아서 저장된 복사본을 보여요');
+    return state.trunkTiles || [];
+  }).then(function (r) { state.mirrorRefreshing = false; return r; });
+}
+/* "미러 새로고침" 버튼 — 저장본을 무시하고 Firestore에서 직접 다시 받는다. */
+function refreshTrunkMirror() {
+  if (state.mirrorRefreshing) { toast('미러를 받는 중이에요'); return; }
+  state.mirrorRefreshing = true;
+  var btn = $('mirrorRefreshBtn');
+  if (btn) btn.disabled = true;
+  fetchTrunkTiles().then(function (tiles) {
+    state.trunkTiles = tiles;
+    state.mirrorSource = 'live';
+    state.mirrorCacheAt = Date.now();
+    state.trunkLoaded = true;
+    mirrorCachePut(tiles);
+    renderAll();
+    toast('미러를 새로고침했어요 · ' + tiles.length + '개');
+  }).catch(function (err) {
+    if (window.console && console.warn) console.warn('트렁크 미러 새로고침 실패:', err);
+    toast('미러를 새로고침하지 못했어요 — 잠시 뒤 다시 해보세요');
+  }).then(function () {
+    state.mirrorRefreshing = false;
+    if (btn) btn.disabled = false;
+  });
+}
+function loadTrunkMirror() {
+  if (state.trunkLoaded) return Promise.resolve(state.trunkTiles || []);
+  return mirrorCacheGet().then(function (cached) {
+    var hasCache = cached && Array.isArray(cached.tiles) && cached.tiles.length > 0;
+    if (hasCache && (Date.now() - cached.savedAt) < MIRROR_CACHE_TTL) {
+      // 저장본이 6시간 안이면 Firestore를 안 건드린다 (할당량 절약).
+      state.trunkTiles = cached.tiles;
+      state.mirrorSource = 'cache';
+      state.mirrorCacheAt = cached.savedAt;
+      state.trunkLoaded = true;
+      return state.trunkTiles;
+    }
+    if (hasCache) {
+      // 오래된 저장본이라도 일단 보여주고, 뒤에서 새로 받는다.
+      state.trunkTiles = cached.tiles;
+      state.mirrorSource = 'stale';
+      state.mirrorCacheAt = cached.savedAt;
+      state.trunkLoaded = true;
+      renderAll();
+      return refreshTrunkInBackground();
+    }
+    // 저장본 없음 — 직접 받는다.
+    return fetchTrunkTiles().then(function (tiles) {
+      state.trunkTiles = tiles;
+      state.mirrorSource = 'live';
+      state.mirrorCacheAt = Date.now();
+      state.trunkLoaded = true;
+      mirrorCachePut(tiles);
+      return state.trunkTiles;
+    }).catch(function (err) {
+      state.trunkTiles = [];
+      state.mirrorSource = 'none';
+      state.trunkLoaded = true; // 재시도 3번까지 다 실패한 뒤에는 포기 (새로고침하면 다시 시도)
+      if (window.console && console.warn) console.warn('트렁크 미러 로드 실패:', err);
+      toast('트렁크 미러를 불러오지 못했어요 — 잠시 뒤 새로고침해 보세요 (의상 42개만 보여요)');
+      return [];
+    });
   });
 }
 function loadTabTiles(tabId) {
@@ -1074,10 +1192,16 @@ function renderGrid() {
     else empty.textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
     empty.classList.remove('hidden');
   } else empty.classList.add('hidden');
+  var mirrorNote = '';
+  if (tab && tab.id === MIRROR_TAB_ID && state.trunkTiles && state.trunkTiles.length) {
+    if (state.mirrorSource === 'cache') mirrorNote = ' · 미러 저장본 ' + mirrorCacheAgeText(state.mirrorCacheAt);
+    else if (state.mirrorSource === 'stale') mirrorNote = ' · 미러 저장본 ' + mirrorCacheAgeText(state.mirrorCacheAt) + ' (최신본 받는 중)';
+    else if (state.mirrorSource === 'live') mirrorNote = ' · 미러 실시간';
+  }
   $('statusLine').textContent = tab
     ? tab.name + ' · 총 ' + currentTiles().length + '개' +
       (state.query || state.grpFilter || state.seriesFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
-      ' · 표시 ' + show.length + '개'
+      ' · 표시 ' + show.length + '개' + mirrorNote
     : '';
 }
 
@@ -1247,6 +1371,9 @@ function updateTabInfo() {
   }
   var idx = state.tabOrder.indexOf(tab.id);
   $('tabInfoText').textContent = String(idx + 1).padStart(2, '0') + '번 탭 — ' + tab.name + ' · 타일 ' + tileCountOf(tab) + '개';
+  // 미러 새로고침 버튼은 의상 탭에서만 보인다
+  var mr = $('mirrorRefreshBtn');
+  if (mr) mr.style.display = (tab.id === MIRROR_TAB_ID) ? '' : 'none';
 }
 
 /* ---------- 탭 선택 ---------- */
@@ -1995,6 +2122,7 @@ function init() {
   });
   $('renameTabBtn').addEventListener('click', function () { if (state.activeTabId != null) renameTab(state.activeTabId); });
   $('deleteTabBtn').addEventListener('click', function () { if (state.activeTabId != null) deleteTab(state.activeTabId); });
+  $('mirrorRefreshBtn').addEventListener('click', refreshTrunkMirror);
   $('copyPromptBtn').addEventListener('click', function () { copyText($('detailPrompt').value, '프롬프트를 복사했어요'); });
   $('copyUcBtn').addEventListener('click', function () { copyText($('detailUc').value, '네거티브를 복사했어요'); });
   $('editTileBtn').addEventListener('click', function () { if (state.detailTile) openEdit(state.detailTile); });
