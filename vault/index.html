@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261209-var2">
+<link rel="stylesheet" href="assets/app.css?v=20261209-sub1">
 </head>
 <body>
 <header class="topbar">
@@ -129,6 +129,7 @@ try {
       <button id="addTileBtn" class="btn btn-brass" type="button">＋ 타일 추가</button>
     </div>
     <div id="chipRow" class="chip-row" aria-label="필터"></div>
+    <div id="outfitSubRow" class="outfit-sub-row" style="display:none" aria-label="의상 분류"></div>
     <div id="statusLine" class="status-line"></div>
   </section>
 
@@ -155,6 +156,7 @@ try {
     <button class="modal-close" type="button" data-close="detailModal" aria-label="닫기">✕</button>
     <div id="detailThumbWrap" class="detail-thumb-wrap"><img id="detailThumb" class="detail-thumb hidden" alt="" loading="eager"></div>
     <h2 id="detailName" class="detail-name"></h2>
+    <div id="detailMirror" class="detail-mirror hidden">TRUNK 미러 · 트렁크에서 가져온 타일이라 여기서 수정·삭제할 수 없어요</div>
     <dl class="detail-meta">
       <div><dt>그룹</dt><dd id="detailGrp"></dd></div>
       <div><dt>시리즈</dt><dd id="detailSeries"></dd></div>
@@ -281,6 +283,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261209-var2"></script>
+<script src="assets/app.js?v=20261209-sub1"></script>
 </body>
 </html>

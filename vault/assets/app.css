@@ -226,6 +226,14 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 .chip[aria-pressed="true"] { background: var(--hazard); border-color: var(--hazard); color: #000; font-weight: 700; }
 .chip .chip-count { opacity: .75; font-size: 12px; }
 .chip-sep { flex: 0 0 auto; align-self: center; color: var(--muted); font-size: 12px; }
+/* 의상 탭 서브탭 (트렁크와 동일): 알약 칩, 선택된 건 트렁크 보라색 배경 흰 글자 */
+.outfit-sub-row { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; }
+.outfit-sub-row:empty { display: none; }
+.outfit-sub {
+  flex: 0 0 auto; padding: 7px 16px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--chip-bg); color: var(--text); font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; font-family: inherit;
+}
+.outfit-sub[aria-pressed="true"] { background: #7b5aa6; border-color: #7b5aa6; color: #fff; }
 .status-line { color: var(--muted); font-size: 13px; padding: 4px 0 0; min-height: 20px; }
 
 /* 타일 격자 — 보통 2/3/5열 (본문 너비도 프로토타입과 동일하게 1440px).
@@ -301,6 +309,12 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
   position: absolute; top: 14px; right: 10px; z-index: 4;
   background: var(--hazard); color: #000; font-size: 11px; font-weight: 700;
   padding: 2px 8px; border-radius: 999px; pointer-events: none;
+}
+/* 트렁크 미러 타일 작은 표시 — 오른쪽 위 모서리, 보라색 작은 배지 */
+.tile-mirror-mark {
+  position: absolute; top: 6px; right: 6px; z-index: 4;
+  background: #7b5aa6; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+  padding: 2px 6px; border-radius: 999px; pointer-events: none; opacity: 0.92;
 }
 .tile.copy-flash { box-shadow: 0 0 0 3px var(--hazard), 0 2px 8px var(--shadow); }
 .tile-media { position: absolute; inset: 0; z-index: 0; }
@@ -414,6 +428,12 @@ html[data-tilesize="small"] .tile-var { font-size: 11px; padding: 2px 7px; }
 .lightbox-img { max-width: 94vw; max-height: 90vh; width: auto; height: auto; border-radius: 3px; border: 1px solid var(--border); }
 .lightbox-close { position: fixed; top: 14px; right: 16px; z-index: 101; font-size: 22px; }
 .detail-name { font-family: var(--font-display); font-size: 24px; font-weight: 400; margin: 0 0 8px; }
+/* 상세 모달 미러 표시 — 작게, 보라색 틴트 */
+.detail-mirror {
+  font-size: 12px; color: #b9a3d6; background: rgba(123, 90, 166, 0.16);
+  border: 1px solid rgba(123, 90, 166, 0.45); border-radius: 999px;
+  padding: 3px 10px; margin: 0 0 8px; display: inline-block;
+}
 .detail-meta { margin: 0 0 6px; }
 .detail-meta div { display: flex; gap: 8px; padding: 3px 0; font-size: 14px; }
 .detail-meta dt { color: var(--muted); flex: 0 0 64px; }

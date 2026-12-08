@@ -78,6 +78,7 @@ var state = {
   globalQuery: '',
   grpFilter: '',
   seriesFilter: '',
+  outfitSub: 'all', // 의상 탭 서브탭 (트렁크 규칙) — 전체/유니폼/사복/랜덤존/판타지/기타, 세션 전용
   shown: PAGE,
   globalShown: PAGE,
   globalResults: [],
@@ -896,6 +897,38 @@ function fsTs(fields, key) {
   var v = fields && fields[key];
   return (v && typeof v.timestampValue === 'string') ? v.timestampValue : '';
 }
+function fsArr(fields, key) {
+  // Firestore arrayValue: {arrayValue: {values: [{stringValue: 'x'}, ...]}}
+  var v = fields && fields[key];
+  var vals = v && v.arrayValue && v.arrayValue.values;
+  if (!Array.isArray(vals)) return [];
+  var out = [];
+  vals.forEach(function (e) {
+    if (e && typeof e.stringValue === 'string') out.push(e.stringValue);
+  });
+  return out;
+}
+/* 트렁크 태그 규칙 (트렁크 코드와 동일): staff→franchise, sports→athletic,
+   jirai→lolita, cat/bunny는 버림, TAGS 목록에 있는 것만 인정. themes는 무시. */
+var TRUNK_TAGS = ['casual','uniform','athletic','costume','dress','swim','underwear','pajamas','special','maid','school','nun','military','hanbok','china','japan','fantasy','party','specialday','lolita','pervert','franchise'];
+var UNIFORM_TAGS = ['uniform','maid','school','nun','military','franchise'];
+function mapTrunkTag(v) {
+  if (v === 'staff') return 'franchise';
+  if (v === 'sports') return 'athletic';
+  if (v === 'jirai') return 'lolita';
+  if (v === 'cat' || v === 'bunny') return null;
+  return TRUNK_TAGS.indexOf(v) >= 0 ? v : null;
+}
+function normalizeTrunkTags(tags, sub) {
+  var out = [];
+  var push = function (v) {
+    var m = mapTrunkTag(v);
+    if (m && out.indexOf(m) < 0) out.push(m);
+  };
+  if (Array.isArray(tags) && tags.length) { tags.forEach(push); return out; }
+  if (sub) push(sub);
+  return out;
+}
 function trunkDocToTile(doc, i) {
   var f = doc.fields || {};
   var docId = (doc.name || '').split('/').pop() || ('doc' + i);
@@ -912,6 +945,7 @@ function trunkDocToTile(doc, i) {
     postCount: 0,
     thumb: '',
     imgData: fsStr(f, 'img') || '',
+    tags: normalizeTrunkTags(fsArr(f, 'tags'), fsStr(f, 'sub')),
     mirror: true,
     trunkDocId: docId
   };
@@ -923,7 +957,8 @@ function trunkDocToTile(doc, i) {
    localStorage는 5MB 상한이라 10MB짜리 미러를 못 담는다. */
 var MIRROR_CACHE_TTL = 6 * 3600 * 1000; // 6시간
 var MIRROR_CACHE_DB = 'vault-mirror-cache';
-var MIRROR_CACHE_KEY = 'trunkMirror';
+// v2: 미러 타일에 tags를 추가하면서 예전 저장본(태그 없음)을 버린다
+var MIRROR_CACHE_KEY = 'trunkMirrorV2';
 function mirrorDb() {
   return new Promise(function (resolve, reject) {
     if (!window.indexedDB) { reject(new Error('IndexedDB 없음')); return; }
@@ -1265,6 +1300,23 @@ function currentTiles() {
   if (state.activeTabId === MIRROR_TAB_ID && state.trunkTiles && state.trunkTiles.length) return base.concat(state.trunkTiles);
   return base;
 }
+/* 의상 탭 서브탭 (트렁크 규칙과 동일):
+   전체 = '||' 없는 일반 타일 전부, 유니폼 = 일반 타일 중 UNIFORM_TAGS,
+   사복 = 일반 타일 중 casual, 판타지 = 일반 타일 중 fantasy,
+   기타 = 일반 타일 중 태그 없음, 랜덤존 = '||' 있는 타일.
+   볼트 자체 타일은 tags가 없어서 태그 없는 걸로 취급한다. */
+function isRandomTile(t) { return (t.prompt || '').indexOf('||') >= 0; }
+function outfitTileTags(t) { return Array.isArray(t.tags) ? t.tags : []; }
+function outfitSubMatch(t, sub) {
+  if (sub === 'random') return isRandomTile(t);
+  if (isRandomTile(t)) return false;
+  var tags = outfitTileTags(t);
+  if (sub === 'uniform') return UNIFORM_TAGS.some(function (tag) { return tags.indexOf(tag) >= 0; });
+  if (sub === 'casual') return tags.indexOf('casual') >= 0;
+  if (sub === 'fantasy') return tags.indexOf('fantasy') >= 0;
+  if (sub === 'other') return tags.length === 0;
+  return true; // 'all'
+}
 function filteredTiles() {
   var tiles = currentTiles();
   var q = state.query.trim();
@@ -1274,6 +1326,8 @@ function filteredTiles() {
     // (기존: 빈 그룹 타일은 '(그룹 없음)' 칩을 눌러도 0건이 나왔음 — 의상 탭 42개 전부 해당)
     if (state.grpFilter && (t.grp || '(그룹 없음)') !== state.grpFilter) return false;
     if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
+    // 의상 탭 서브탭 필터 (트렁크 규칙) — 'all'도 랜덤 타일은 제외
+    if (state.activeTabId === MIRROR_TAB_ID && !outfitSubMatch(t, state.outfitSub)) return false;
     return tileMatchesPrepared(t, prepared);
   });
   if (q) {
@@ -1358,6 +1412,8 @@ function tileHtml(tile) {
       '<button type="button" class="tile-act danger" data-act="del">삭제</button>' : ''));
   var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
   var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
+  // 미러 타일(트렁크)은 이름 바로 아래에 TRUNK 배지를 크게 — 볼트 자체 타일과 구별
+  var mirrorBadge = tile.mirror ? '<div class="tile-mirror-badge">TRUNK</div>' : '';
   // 바리에이션 버튼 행 — 누르면 그 색이 선택되고 타일 클릭 시 그 프롬프트가 복사된다
   var varsHtml = vs.length ? '<div class="tile-vars">' + vs.map(function (v, i) {
     return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
@@ -1365,7 +1421,9 @@ function tileHtml(tile) {
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-fav' + favOn + '" title="즐겨찾기">' + favStar + '</button>' +
+    (tile.mirror ? '<span class="tile-mirror-mark" title="트렁크 미러">TRUNK</span>' : '') +
     '<button type="button" class="tile-body">' + body + '</button>' +
+    mirrorBadge +
     varsHtml +
     '<div class="tile-foot">' + foot + '</div>' +
     '<span class="copy-badge hidden">복사됨</span></div>';
@@ -1446,9 +1504,11 @@ function renderGrid() {
   $('tabMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
   var tab = tabById(state.activeTabId);
   var empty = $('emptyState');
+  var hasFilter = state.query || state.grpFilter || state.seriesFilter ||
+    (state.activeTabId === MIRROR_TAB_ID && state.outfitSub !== 'all');
   if (list.length === 0) {
     if (!tab) empty.textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
-    else if (state.query || state.grpFilter || state.seriesFilter) empty.textContent = '검색 결과 없음';
+    else if (hasFilter) empty.textContent = '검색 결과 없음';
     else empty.textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
     empty.classList.remove('hidden');
   } else empty.classList.add('hidden');
@@ -1460,7 +1520,7 @@ function renderGrid() {
   }
   $('statusLine').textContent = tab
     ? tab.name + ' · 총 ' + currentTiles().length + '개' +
-      (state.query || state.grpFilter || state.seriesFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
+      (hasFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
       ' · 표시 ' + show.length + '개' + mirrorNote
     : '';
 }
@@ -1599,7 +1659,33 @@ function renderChips() {
   }
 }
 
-function renderAll() { renderTabs(); renderChips(); renderGrid(); updateHeaderCounts(); updateTabInfo(); }
+function renderAll() { renderTabs(); renderChips(); renderOutfitSubs(); renderGrid(); updateHeaderCounts(); updateTabInfo(); }
+
+/* 의상 탭 서브탭 (트렁크와 동일): 전체/유니폼/사복/랜덤존/판타지/기타.
+   의상 탭에서만 보이고, 다른 탭에서는 숨긴다. 선택은 세션 전용. */
+var OUTFIT_SUBS = [
+  ['all', '전체'], ['uniform', '유니폼'], ['casual', '사복'],
+  ['random', '랜덤존'], ['fantasy', '판타지'], ['other', '기타']
+];
+function renderOutfitSubs() {
+  var row = $('outfitSubRow');
+  if (!row) return;
+  if (state.activeTabId !== MIRROR_TAB_ID) { row.style.display = 'none'; row.innerHTML = ''; return; }
+  row.style.display = '';
+  row.innerHTML = '';
+  OUTFIT_SUBS.forEach(function (pair) {
+    var key = pair[0], label = pair[1];
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'outfit-sub';
+    b.setAttribute('aria-pressed', String(state.outfitSub === key));
+    b.textContent = label;
+    b.addEventListener('click', function () {
+      state.outfitSub = key;
+      state.shown = PAGE; renderOutfitSubs(); renderGrid();
+    });
+    row.appendChild(b);
+  });
+}
 
 /* 헤더·푸터 개수 표시: '탭 {n}개 · 타일 {n}개' (프로토타입 헤더와 동일) */
 function updateHeaderCounts() {
@@ -1642,6 +1728,7 @@ function selectTab(tabId, focusSearch) {
   state.query = '';
   state.grpFilter = '';
   state.seriesFilter = '';
+  state.outfitSub = 'all'; // 탭을 바꾸면 의상 서브탭을 전체로 초기화
   state.shown = PAGE;
   state.catEdit = false; // 탭을 바꾸면 카테고리 편집 모드를 끈다
   var ce = $('catEditBtn'); if (ce) ce.textContent = '카테고리 편집';
@@ -1800,9 +1887,10 @@ function setThumbInto(imgEl, wrapEl, tile) {
 }
 function openDetail(tile) {
   state.detailTile = tile;
-  // 미러 타일은 상세에서도 수정·삭제를 안 보여준다
+  // 미러 타일은 상세에서도 수정·삭제를 안 보여준다 — TRUNK 미러 표시로 이유를 알린다
   $('editTileBtn').style.display = tile.mirror ? 'none' : '';
   $('deleteTileBtn').style.display = tile.mirror ? 'none' : '';
+  $('detailMirror').classList.toggle('hidden', !tile.mirror);
   $('detailName').textContent = tile.name || '';
   $('favDetailBtn').textContent = isFav(tile.tabId, tile.id) ? '★ 즐겨찾기 해제' : '☆ 즐겨찾기';
   $('detailGrp').textContent = tile.grp || '—';
