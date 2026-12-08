@@ -2507,15 +2507,15 @@ var GUIDE_PALETTE = ["#d9a514","#deb51f","#e3b62c","#eccb4a","#eed250","#f2d96e"
 /* Focus on — 신체 부위만 보이는 프레이밍 (2026-12-09 Don 요청: 하체만·발만·가슴만·허리만 + 얼굴만·손만·다리만).
    일반 샷과 달리 band(위~아래 구간)이다: yTop~yBottom 구간만 보인다.
    일반 샷의 정렬·yBounds 규칙이 band에는 안 맞아서 별도 배열로 관리한다. */
-var GUIDE_FOCUS_LS_KEY = 'vault-framing-focus';
+var GUIDE_FOCUS_LS_KEY = 'vault-framing-focus-v2';
 var GUIDE_DEFAULT_FOCUS = [
-  { ko:"얼굴만", tag:"face",       cut:"얼굴",     desc:"얼굴만 크게 보이는 샷",        yTop:45,  yBottom:108, xHalf:45, color:"#e67e22", width:2.5 },
-  { ko:"가슴만", tag:"breasts",    cut:"가슴",     desc:"가슴만 보이는 샷",            yTop:130, yBottom:240, xHalf:75, color:"#af7ac5", width:2.5 },
-  { ko:"허리만", tag:"midriff",    cut:"허리",     desc:"허리만 보이는 샷",            yTop:240, yBottom:340, xHalf:70, color:"#48c9b0", width:2.5 },
-  { ko:"하체만", tag:"lower body", cut:"허리~발끝", desc:"허리 아래 하체만 보이는 샷",   yTop:300, yBottom:658, xHalf:90, color:"#2e86c1", width:2.5 },
-  { ko:"손만",   tag:"hands",      cut:"손",       desc:"손만 보이는 샷",              yTop:318, yBottom:340, xHalf:85, color:"#e74c3c", width:2.5 },
-  { ko:"다리만", tag:"legs",       cut:"다리",     desc:"다리만 보이는 샷",            yTop:342, yBottom:658, xHalf:70, color:"#27ae60", width:2.5 },
-  { ko:"발만",   tag:"feet",       cut:"발",       desc:"발만 크게 보이는 샷",          yTop:615, yBottom:658, xHalf:70, color:"#8e44ad", width:2.5 },
+  { ko:"얼굴만", tag:"face",         cut:"얼굴",     desc:"얼굴만 크게 보이는 샷",        yTop:45,  yBottom:108, xHalf:45, color:"#e67e22", width:2.5 },
+  { ko:"가슴만", tag:"breast_focus", cut:"가슴",     desc:"가슴만 보이는 샷",            yTop:130, yBottom:240, xHalf:75, color:"#af7ac5", width:2.5 },
+  { ko:"허리만", tag:"midriff",      cut:"허리",     desc:"허리만 보이는 샷",            yTop:240, yBottom:340, xHalf:70, color:"#48c9b0", width:2.5 },
+  { ko:"하체만", tag:"lower_body",   cut:"허리~발끝", desc:"허리 아래 하체만 보이는 샷",   yTop:300, yBottom:658, xHalf:90, color:"#2e86c1", width:2.5 },
+  { ko:"손만",   tag:"hand_focus",   cut:"손",       desc:"손만 보이는 샷",              yTop:318, yBottom:340, xHalf:85, color:"#e74c3c", width:2.5 },
+  { ko:"다리만", tag:"leg_focus",    cut:"다리",     desc:"다리만 보이는 샷",            yTop:342, yBottom:658, xHalf:70, color:"#27ae60", width:2.5 },
+  { ko:"발만",   tag:"foot_focus",   cut:"발",       desc:"발만 크게 보이는 샷",          yTop:615, yBottom:658, xHalf:70, color:"#8e44ad", width:2.5 },
 ];
 var GUIDE_FOCUS_PALETTE = ["#e67e22","#af7ac5","#48c9b0","#2e86c1","#e74c3c","#27ae60","#8e44ad","#d35400","#7d3c98","#16a085"];
 
