@@ -88,6 +88,7 @@ var state = {
   pendingThumb: null,  // {key, dataUrl, size, note}
   detailTile: null,
   variantSel: {},      // 바리에이션 선택 (세션 전용, 저장 안 함) — 'tabId:tileId' -> variant 인덱스
+  varOpen: {},         // 캐릭터 바리에이션 펼침 (세션 전용, 저장 안 함) — 'tabId:tileId' -> true
   _tabChunks: {},      // tabId -> {chunkKey: 타일 배열} (RTDB 청크 병합용)
   _tabLoading: {},     // tabId -> Promise (최초 로드 진행 중)
   _tabListening: {},   // tabId -> true (RTDB 리스너 연결됨)
@@ -454,6 +455,24 @@ function variantBtnAttrs(v, i, active) {
   var bd = light ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.45)';
   return ' class="' + cls + ' var-color" style="background-color:' + bg +
     ';color:' + fg + ';border-color:' + bd + '"';
+}
+/* ---------- 캐릭터 바리에이션 접기/펼치기 ----------
+   variants가 있고 그 라벨이 전부 색이 아닌 타일만 접는다 (색 타일은 그대로 전부 표시).
+   판정은 기존 variantColor(label) 사용: variant 중 하나라도 색이면 색 타일.
+   펼친/접힌 상태는 타일별 세션 전용(state.varOpen, 'tabId:tileId' -> true)이고 저장하지 않는다. */
+function isCharVarTile(tile) {
+  var vs = tileVariants(tile);
+  if (!vs.length) return false;
+  for (var i = 0; i < vs.length; i++) if (variantColor(vs[i].label)) return false;
+  return true;
+}
+function isVarOpen(tile) { return !!state.varOpen[variantKey(tile)]; }
+function setVarOpen(tile, open) {
+  var k = variantKey(tile);
+  if (open) state.varOpen[k] = true; else delete state.varOpen[k];
+}
+function varToggleLabel(tile, open) {
+  return '바리에이션 ' + tileVariants(tile).length + '개 ' + (open ? '▾' : '▸');
 }
 /* 타일과 상세 모달의 바리에이션 표시를 현재 선택에 맞춘다 (전체 다시 그리기 없이). */
 function syncVariantUI(tile) {
@@ -1419,11 +1438,23 @@ function tileHtml(tile) {
   // 바리에이션 버튼 행 — 맨 앞의 '기본' 버튼은 베이스 프롬프트로 돌아가는 버튼
   // (data-vi="-1" → setActiveVariant가 선택을 지워 기본으로). 누르면 그 색이
   // 선택되고 타일 클릭 시 그 프롬프트가 복사된다
-  var varsHtml = vs.length ? '<div class="tile-vars">' +
-    '<button type="button"' + variantBtnAttrs({ label: '기본' }, -1, active) + ' data-vi="-1" title="' + esc(tile.prompt || '') + '">기본</button>' +
-    vs.map(function (v, i) {
-    return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
-  }).join('') + '</div>' : '';
+  var varsHtml = '';
+  if (vs.length) {
+    var baseBtn = '<button type="button"' + variantBtnAttrs({ label: '기본' }, -1, active) + ' data-vi="-1" title="' + esc(tile.prompt || '') + '">기본</button>';
+    var varBtns = vs.map(function (v, i) {
+      return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
+    }).join('');
+    if (isCharVarTile(tile)) {
+      // 캐릭터 바리에이션은 기본 접힌 상태 — '기본' + 토글만 보이고 variant 버튼은 숨김
+      var varOpen = isVarOpen(tile);
+      varsHtml = '<div class="tile-vars">' + baseBtn +
+        '<button type="button" class="tile-var-toggle" title="바리에이션 펼치기/접기">' + esc(varToggleLabel(tile, varOpen)) + '</button>' +
+        '<span class="tile-vars-more' + (varOpen ? '' : ' hidden') + '">' + varBtns + '</span></div>';
+    } else {
+      // 색 타일은 지금처럼 버튼 전부 그대로 보여줌
+      varsHtml = '<div class="tile-vars">' + baseBtn + varBtns + '</div>';
+    }
+  }
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-fav' + favOn + '" title="즐겨찾기">' + favStar + '</button>' +
@@ -1479,6 +1510,17 @@ function wireTiles(gridEl, tilesOf) {
         setActiveVariant(tile, Number(b.dataset.vi));
         syncVariantUI(tile);
       });
+    });
+    // 바리에이션 접기/펼치기 토글 (캐릭터 바리에이션 타일만) — 타일 본문 복사와 겹치지 않게 전파를 막는다.
+    // 상태는 state.varOpen(세션 전용)에 저장하고, 다시 그려져도 tileHtml이 같은 상태를 읽는다.
+    var varToggle = wrap.querySelector('.tile-var-toggle');
+    if (varToggle) varToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = !isVarOpen(tile);
+      setVarOpen(tile, open);
+      varToggle.textContent = varToggleLabel(tile, open);
+      var more = wrap.querySelector('.tile-vars-more');
+      if (more) more.classList.toggle('hidden', !open);
     });
     // 왼쪽 위 즐겨찾기 별 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다
     var favBtn = wrap.querySelector('.tile-fav');

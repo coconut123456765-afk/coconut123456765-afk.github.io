@@ -369,6 +369,18 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
    인라인이 .on의 황동 배경을 이기므로 색이 유지되고, 선택은 황동 링으로 표시한다. */
 .tile-var.var-color:hover { filter: brightness(1.12); }
 .tile-var.var-color.on { box-shadow: 0 0 0 2px var(--brass); font-weight: 700; }
+/* 캐릭터 바리에이션 접기/펼치기 토글 — tile-var처럼 보이되 황동 테두리로 컨트롤임을 구분.
+   .tile-vars-more는 display:contents라 버튼들이 .tile-vars의 flex 아이템이 되고,
+   접히면 .hidden(display:none !important)이 이긴다. */
+.tile-var-toggle {
+  border: 1px solid var(--brass); background: var(--plate1); color: var(--brass);
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+  font-family: inherit; white-space: nowrap; font-weight: 700;
+}
+.tile-var-toggle:hover { background: var(--brass); color: #16130a; }
+.tile-var-toggle:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+.tile-vars-more { display: contents; }
+html[data-tilesize="small"] .tile-var-toggle { font-size: 11px; padding: 2px 7px; }
 html[data-tilesize="small"] .tile-var { font-size: 11px; padding: 2px 7px; }
 .detail-vars { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .detail-vars:empty { display: none; }
