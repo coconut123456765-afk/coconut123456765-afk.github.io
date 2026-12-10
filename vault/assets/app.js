@@ -482,7 +482,9 @@ function renderDetailVariants(tile) {
   if (!box) return;
   var vs = tileVariants(tile);
   var active = activeVariantIdx(tile);
-  box.innerHTML = vs.map(function (v, i) {
+  /* 맨 앞의 '기본' 버튼 — 베이스 프롬프트로 돌아간다 (data-vi="-1"). */
+  box.innerHTML = '<button type="button"' + variantBtnAttrs({ label: '기본' }, -1, active) + ' data-vi="-1">기본</button>' +
+    vs.map(function (v, i) {
     return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
   }).join('');
   box.querySelectorAll('.tile-var').forEach(function (b) {
@@ -1414,8 +1416,12 @@ function tileHtml(tile) {
   var favOn = isFav(tile.tabId, tile.id) ? ' on' : '';
   // 미러 타일(트렁크)은 이름 바로 아래에 TRUNK 배지를 크게 — 볼트 자체 타일과 구별
   var mirrorBadge = tile.mirror ? '<div class="tile-mirror-badge">TRUNK</div>' : '';
-  // 바리에이션 버튼 행 — 누르면 그 색이 선택되고 타일 클릭 시 그 프롬프트가 복사된다
-  var varsHtml = vs.length ? '<div class="tile-vars">' + vs.map(function (v, i) {
+  // 바리에이션 버튼 행 — 맨 앞의 '기본' 버튼은 베이스 프롬프트로 돌아가는 버튼
+  // (data-vi="-1" → setActiveVariant가 선택을 지워 기본으로). 누르면 그 색이
+  // 선택되고 타일 클릭 시 그 프롬프트가 복사된다
+  var varsHtml = vs.length ? '<div class="tile-vars">' +
+    '<button type="button"' + variantBtnAttrs({ label: '기본' }, -1, active) + ' data-vi="-1" title="' + esc(tile.prompt || '') + '">기본</button>' +
+    vs.map(function (v, i) {
     return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '" title="' + esc(v.prompt) + '">' + esc(v.label || v.prompt) + '</button>';
   }).join('') + '</div>' : '';
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
