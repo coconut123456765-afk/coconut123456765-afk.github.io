@@ -964,7 +964,8 @@ window.copyTile = async function(id, ev){
   };
   window.deleteTile = async function(id){
     if (!confirm('이 타일을 삭제할까요? 프롬과 이미지가 함께 지워져요.')) return;
-    await deleteDoc(doc(db, 'atelierTiles', id));
+    try{ await deleteDoc(doc(db, 'atelierTiles', id)); }
+    catch(e){ alert('삭제 실패: ' + e.message); }
   };
   window.cleanupAndFill = async function(){
 const btn = document.getElementById('cleanupBtn');
