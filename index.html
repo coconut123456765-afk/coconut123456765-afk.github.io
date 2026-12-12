@@ -338,10 +338,12 @@
 <div id="loginModal" class="modal" style="display:none">
   <div class="modal-panel">
     <div class="modal-head"><b>마스터 로그인</b><button id="loginClose" class="hdr-btn">닫기</button></div>
-    <div class="setting-row"><label>이메일</label><input id="loginEmail" type="email" autocomplete="username" class="login-input"></div>
+    <div class="setting-row"><label>이메일</label><input id="loginEmail" type="email" autocomplete="username" class="login-input" value="coconut123456765@gmail.com"></div>
     <div class="setting-row"><label>비밀번호</label><input id="loginPass" type="password" autocomplete="current-password" class="login-input"></div>
     <p class="hint" id="loginErr" style="color:#e06c75;display:none"></p>
+    <p class="hint" id="loginMsg" style="display:none"></p>
     <button id="loginGo" class="hdr-btn acc" style="width:100%;padding:10px">로그인</button>
+    <button id="loginReset" class="hdr-btn" style="width:100%;padding:8px;margin-top:8px">비밀번호 찾기 (재설정 메일 받기)</button>
     <p class="hint">한 번 로그인한 브라우저에서는 다음부터 자동으로 마스터로 들어갑니다.</p>
   </div>
 </div>
@@ -2172,6 +2174,20 @@ const doLogin = ()=>{
 };
 document.getElementById("loginGo").onclick = doLogin;
 document.getElementById("loginPass").addEventListener("keydown", e=>{ if (e.key === "Enter") doLogin(); });
+document.getElementById("loginReset").onclick = ()=>{
+  const em = document.getElementById("loginEmail").value.trim();
+  const err = document.getElementById("loginErr");
+  const msg = document.getElementById("loginMsg");
+  err.style.display = "none"; msg.style.display = "none";
+  if (!em){ err.textContent = "이메일을 먼저 입력해 주세요."; err.style.display = ""; return; }
+  firebase.auth().sendPasswordResetEmail(em).then(()=>{
+    msg.textContent = "재설정 메일을 보냈어요. " + em + " 메일함을 확인해 주세요.";
+    msg.style.display = "";
+  }).catch(e=>{
+    err.textContent = "재설정 메일 발송 실패: " + (e.message || e);
+    err.style.display = "";
+  });
+};
 function renderWorldList(){
   const wl = document.getElementById("worldList");
   if (!wl) return;
