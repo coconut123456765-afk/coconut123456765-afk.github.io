@@ -1983,6 +1983,7 @@ function variantRowHtml(v) {
     '<textarea class="var-prompt" rows="2" maxlength="1000" placeholder="프롬프트 (예: pink babydoll)">' + esc(v && v.prompt || '') + '</textarea>' +
     (thumb ? '<img class="var-thumb-img" src="' + esc(cloudinaryUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '">' : '<img class="var-thumb-img hidden" alt="">') +
     '<button type="button" class="btn btn-plate btn-sm var-thumb-btn" title="이 바리에이션 썸네일 등록/교체">' + (thumb ? '썸네일 교체' : '썸네일 등록') + '</button>' +
+    '<button type="button" class="btn btn-plate btn-sm var-thumb-del' + (thumb ? '' : ' hidden') + '" title="썸네일만 삭제 (바리에이션은 유지)">썸네일 삭제</button>' +
     '<input type="file" class="var-thumb-file hidden" accept="image/*">' +
     '<button type="button" class="btn btn-plate btn-sm var-del" title="이 바리에이션 지우기">✕</button></div>';
 }
@@ -1996,6 +1997,15 @@ function addVariantRow(label, prompt, thumb) {
   var fileInput = row.querySelector('.var-thumb-file');
   var thumbBtn = row.querySelector('.var-thumb-btn');
   thumbBtn.addEventListener('click', function () { fileInput.click(); });
+  var thumbDelBtn = row.querySelector('.var-thumb-del');
+  thumbDelBtn.addEventListener('click', function () {
+    delete row.dataset.thumb;
+    var img = row.querySelector('.var-thumb-img');
+    img.removeAttribute('src'); img.title = ''; img.classList.add('hidden');
+    thumbBtn.textContent = '썸네일 등록';
+    thumbDelBtn.classList.add('hidden');
+    toast('썸네일만 지웠어요. 저장하면 반영돼요');
+  });
   fileInput.addEventListener('change', function () {
     var file = fileInput.files[0];
     if (!file) return;
@@ -2016,6 +2026,7 @@ function addVariantRow(label, prompt, thumb) {
       img.classList.remove('hidden');
       thumbBtn.disabled = false;
       thumbBtn.textContent = '썸네일 교체';
+      thumbDelBtn.classList.remove('hidden');
       toast('바리에이션 썸네일을 올렸어요. 저장하면 반영돼요');
     }).catch(function (err) {
       thumbBtn.disabled = false;
