@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261214-varthumb1">
+<link rel="stylesheet" href="assets/app.css?v=20261215-varfix1">
 </head>
 <body>
 <header class="topbar">
@@ -224,7 +224,7 @@ try {
         <label class="var-toggle-row"><input id="fVariantsOn" type="checkbox"> 바리에이션 사용</label>
         <p class="hint">색·종류별로 프롬프트가 다르면 바리에이션을 켜세요. 타일에 색 버튼이 생기고, 누른 색의 프롬프트가 복사돼요. 기본 프롬프트는 그대로 둡니다.</p>
         <div id="variantsList"></div>
-        <button id="variantsAddBtn" class="btn btn-plate btn-sm" type="button" hidden>＋ 바리에이션 추가</button>
+        <button id="variantsAddBtn" class="btn btn-plate btn-sm hidden" type="button">＋ 바리에이션 추가</button>
       </div>
       <label class="field-label" for="fThumbFile">썸네일 이미지</label>
       <p class="hint">정사각형으로 자동 크롭 · 384×384 JPEG 품질 85 · 메타데이터 제거 · Cloudinary에 바로 업로드</p>
@@ -284,6 +284,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261214-varthumb1"></script>
+<script src="assets/app.js?v=20261215-varfix1"></script>
 </body>
 </html>

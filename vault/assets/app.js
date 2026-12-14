@@ -2481,6 +2481,7 @@ function init() {
     var on = $('fVariantsOn').checked;
     $('variantsList').classList.toggle('hidden', !on);
     $('variantsAddBtn').classList.toggle('hidden', !on);
+    if (on && !$('variantsList').querySelector('.var-row')) addVariantRow('', '');
   });
   $('variantsAddBtn').addEventListener('click', function () { addVariantRow('', ''); });
   function tryCloudinaryUpload() {
