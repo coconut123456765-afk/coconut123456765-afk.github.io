@@ -392,6 +392,9 @@ html[data-tilesize="small"] .tile-var { font-size: 11px; padding: 2px 7px; }
 .var-row .var-prompt { flex: 2 1 60%; min-width: 0; }
 .var-row .var-del { flex: 0 0 auto; }
 .var-thumb-mark { flex: 0 0 auto; font-size: 11px; color: var(--brass); white-space: nowrap; }
+.var-row .var-prompt { resize: vertical; font: inherit; }
+.var-thumb-img { flex: 0 0 auto; width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
+.var-thumb-btn { flex: 0 0 auto; white-space: nowrap; }
 .more-wrap { text-align: center; padding: 8px 0 28px; }
 .empty-state { text-align: center; color: var(--muted); padding: 56px 16px; border: 2px dashed var(--border); border-radius: 3px; }
 

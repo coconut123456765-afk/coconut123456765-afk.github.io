@@ -1979,9 +1979,11 @@ function fallbackCopy(text) {
 function variantRowHtml(v) {
   var thumb = (v && v.thumb) ? String(v.thumb) : '';
   return '<div class="var-row"' + (thumb ? ' data-thumb="' + esc(thumb) + '"' : '') + '>' +
-    '<input type="text" class="var-label" maxlength="40" placeholder="색 이름 (예: 핑크색)" value="' + esc(v && v.label || '') + '">' +
-    '<input type="text" class="var-prompt" maxlength="300" placeholder="프롬프트 (예: pink babydoll)" value="' + esc(v && v.prompt || '') + '">' +
-    (thumb ? '<span class="var-thumb-mark" title="' + esc(thumb) + '">썸네일 있음</span>' : '') +
+    '<input type="text" class="var-label" maxlength="40" placeholder="이름 (예: 핑크색)" value="' + esc(v && v.label || '') + '">' +
+    '<textarea class="var-prompt" rows="2" maxlength="1000" placeholder="프롬프트 (예: pink babydoll)">' + esc(v && v.prompt || '') + '</textarea>' +
+    (thumb ? '<img class="var-thumb-img" src="' + esc(cloudinaryUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '">' : '<img class="var-thumb-img hidden" alt="">') +
+    '<button type="button" class="btn btn-plate btn-sm var-thumb-btn" title="이 바리에이션 썸네일 등록/교체">' + (thumb ? '썸네일 교체' : '썸네일 등록') + '</button>' +
+    '<input type="file" class="var-thumb-file hidden" accept="image/*">' +
     '<button type="button" class="btn btn-plate btn-sm var-del" title="이 바리에이션 지우기">✕</button></div>';
 }
 function addVariantRow(label, prompt, thumb) {
@@ -1991,6 +1993,37 @@ function addVariantRow(label, prompt, thumb) {
   tmp.innerHTML = variantRowHtml({ label: label || '', prompt: prompt || '', thumb: thumb || '' });
   var row = tmp.firstChild;
   row.querySelector('.var-del').addEventListener('click', function () { row.remove(); });
+  var fileInput = row.querySelector('.var-thumb-file');
+  var thumbBtn = row.querySelector('.var-thumb-btn');
+  thumbBtn.addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () {
+    var file = fileInput.files[0];
+    if (!file) return;
+    var rows = Array.prototype.slice.call(list.querySelectorAll('.var-row'));
+    var vi = rows.indexOf(row);
+    var tileId = state.editing && state.editing.id != null ? state.editing.id : 'new-' + Date.now();
+    var tabId = state.editing && state.editing.tabId != null ? state.editing.tabId : state.activeTabId;
+    var key = 'thumb-' + tabId + '-' + tileId + '-v' + vi + '-m' + Date.now();
+    thumbBtn.disabled = true;
+    thumbBtn.textContent = '올리는 중…';
+    processThumb(file, key).then(function (r) {
+      return uploadToCloudinary(r).then(function () { return r; });
+    }).then(function (r) {
+      row.dataset.thumb = r.key;
+      var img = row.querySelector('.var-thumb-img');
+      img.src = r.dataUrl;
+      img.title = r.key;
+      img.classList.remove('hidden');
+      thumbBtn.disabled = false;
+      thumbBtn.textContent = '썸네일 교체';
+      toast('바리에이션 썸네일을 올렸어요. 저장하면 반영돼요');
+    }).catch(function (err) {
+      thumbBtn.disabled = false;
+      thumbBtn.textContent = row.dataset.thumb ? '썸네일 교체' : '썸네일 등록';
+      toast('썸네일 업로드 실패: ' + err.message);
+    });
+    fileInput.value = '';
+  });
   list.appendChild(row);
 }
 function setVariantsSection(variants) {
