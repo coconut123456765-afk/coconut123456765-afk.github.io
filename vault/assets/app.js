@@ -74,7 +74,7 @@ var SERIES = [
   { ko: '라그나로크 온라인', aliases: ['ragnarok online'] },
   { ko: '도쿄 방과후 서모너즈', aliases: ['housamo'] },
   { ko: '체인소 맨', aliases: ['chainsaw man'] },
-  { ko: '버튜버', aliases: ['vtuber'] },
+  { ko: '버튜버', aliases: ['vtuber', 'virtual youtuber', '버츄얼 유튜버', '버추얼 유튜버'] },
   { ko: '엘소드', aliases: ['elsword'] },
   { ko: '라스트 오리진', aliases: ['last origin'] },
   { ko: '붕괴3rd', aliases: ['honkai impact'] },
@@ -341,9 +341,26 @@ var SERIES = [
   { ko: '신화', aliases: ['mythology'] },
   { ko: '니키', aliases: ['nikki'] },
   { ko: '마우스워싱', aliases: ['mouthwashing'] },
-  { ko: '취성의 가르간티아', aliases: ['suisei no gargantia'] }
+  { ko: '취성의 가르간티아', aliases: ['suisei no gargantia'] },
+  { ko: '스텔라이브', aliases: ['stellive'] },
+  { ko: '브이스포', aliases: ['vspo', 'vspo!'] },
+  { ko: '왁타버스', aliases: ['waktaverse'] },
+  { ko: '아이돌 코프', aliases: ['idol corp'] },
+  { ko: '홀로스타즈', aliases: ['holostars'] },
+  { ko: 'KMNZ', aliases: ['kmnz'] },
+  { ko: '네오포르테', aliases: ['neo-porte', 'neo porte'] },
+  { ko: '프로덕션 카와이', aliases: ['production kawaii'] }
 ];
-var NON_SERIES = { '1stcostume': 1, '2ndcostume': 1, '3rdcostume': 1, 'character': 1, '1st': 1, '2nd': 1, '3rd': 1, '1차의상': 1, '캐릭터': 1, 'female': 1, 'male': 1, 'creature': 1 };
+/* 시리즈가 아닌 괄호 한정자 (성별·형태·코스튬 등) — 폴더로 만들지 않는다 */
+var NON_SERIES = {
+  '1stcostume': 1, '2ndcostume': 1, '3rdcostume': 1, 'character': 1,
+  '1st': 1, '2nd': 1, '3rd': 1, '1차의상': 1, '캐릭터': 1,
+  'female': 1, 'male': 1, 'creature': 1, 'cosplay': 1, 'young': 1, 'old': 1,
+  'adult': 1, 'child': 1, 'chibi': 1, 'animal': 1, 'human': 1,
+  'girl': 1, 'boy': 1, 'woman': 1, 'man': 1, 'form': 1, 'costume': 1,
+  'schooluniform': 1, 'swimsuit': 1, 'bunnysuit': 1, 'maid': 1,
+  '피메일': 1, '여성': 1, '남성': 1, '어린시절': 1
+};
 
 /* 이름 교차 별칭 (한글 ↔ 영어) */
 var NAME_ALIASES = [
@@ -932,12 +949,20 @@ function normSeriesKey(s) { return String(s || '').toLowerCase().replace(/[\s_\-
 function matchSeriesKey(raw) {
   var n = normSeriesKey(raw);
   if (!n || NON_SERIES[n]) return null;
-  for (var i = 0; i < SERIES.length; i++) {
-    var s = SERIES[i];
+  var i, j, s, a;
+  /* 정확히 일치하는 별칭을 먼저 찾는다 (접두사 오인 방지) */
+  for (i = 0; i < SERIES.length; i++) {
+    s = SERIES[i];
     if (normSeriesKey(s.ko) === n) return s.ko;
-    for (var j = 0; j < s.aliases.length; j++) {
-      var a = normSeriesKey(s.aliases[j]);
-      if (n === a || n.indexOf(a) === 0 || a.indexOf(n) === 0) return s.ko;
+    for (j = 0; j < s.aliases.length; j++) {
+      if (normSeriesKey(s.aliases[j]) === n) return s.ko;
+    }
+  }
+  for (i = 0; i < SERIES.length; i++) {
+    s = SERIES[i];
+    for (j = 0; j < s.aliases.length; j++) {
+      a = normSeriesKey(s.aliases[j]);
+      if (a.length >= 3 && (n.indexOf(a) === 0 || a.indexOf(n) === 0)) return s.ko;
     }
   }
   return null;
@@ -969,15 +994,29 @@ function folderSeriesOf(tile) {
   if (_folderCache && _folderCache.has(tile)) return _folderCache.get(tile);
   var result = '기타';
   var firstLine = String(tile.prompt || '').split('\n')[0];
-  var parens = firstLine.match(/\(([^()]*)\)/g) || [];
-  for (var i = parens.length - 1; i >= 0; i--) {
-    var inner = parens[i].slice(1, -1).trim();
-    if (!inner || NON_SERIES[normSeriesKey(inner)]) continue;
-    result = matchSeriesKey(inner) || inner;
-    break;
+  var parens = (firstLine.match(/\(([^()]*)\)/g) || [])
+    .map(function (p) { return p.slice(1, -1).trim(); })
+    .filter(function (p) { return p && !NON_SERIES[normSeriesKey(p)]; });
+  var seriesField = (tile.series && !NON_SERIES[normSeriesKey(tile.series)])
+    ? (matchSeriesKey(tile.series) || tile.series) : '';
+  /* 버튜버는 소속사(series 필드) 기준으로 나눈다.
+     괄호가 (vtuber)뿐이거나 series 필드가 소속사면 소속사 폴더로 간다. */
+  var AGENCIES = ['홀로라이브', '홀로스타즈', '니지산지', '스텔라이브', '왁타버스',
+    '페이즈 커넥트', '브이스포', '아이돌 코프', 'KMNZ', '네오포르테', '프로덕션 카와이'];
+  var parenHit = null;
+  for (var i = 0; i < parens.length; i++) {
+    var hit = matchSeriesKey(parens[i]);
+    if (hit) { parenHit = hit; break; }
   }
-  if (result === '기타' && tile.series && !NON_SERIES[normSeriesKey(tile.series)]) {
-    result = matchSeriesKey(tile.series) || tile.series;
+  if (AGENCIES.indexOf(seriesField) !== -1 &&
+      (!parenHit || parenHit === '버튜버' || AGENCIES.indexOf(parenHit) !== -1)) {
+    result = seriesField;
+  } else if (parenHit) {
+    result = parenHit;
+  } else if (parens.length) {
+    result = parens[parens.length - 1];
+  } else if (seriesField) {
+    result = seriesField;
   }
   if (_folderCache) _folderCache.set(tile, result);
   return result;
