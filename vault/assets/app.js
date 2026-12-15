@@ -1620,8 +1620,31 @@ function wireTiles(gridEl, tilesOf) {
   });
 }
 
+var SERIES_LOGO = {
+  '포켓몬': 'series-pokemon', '페이트': 'series-fate', '칸코레': 'series-kancolle',
+  '아이돌마스터': 'series-idolmaster', '블루아카이브': 'series-blue-archive',
+  '명일방주': 'series-arknights', '원신': 'series-genshin', '우마무스메': 'series-umamusume',
+  '동방 프로젝트': 'series-touhou', '벽람항로': 'series-azur-lane', '파이어 엠블렘': 'series-fire-emblem',
+  '니케': 'series-nikke', '소녀전선': 'series-girls-frontline', '케모노 프렌즈': 'series-kemono-friends',
+  '프로젝트 문': 'series-project-moon', '붕괴: 스타레일': 'series-star-rail',
+  '그랑블루 판타지': 'series-granblue', '리그 오브 레전드': 'series-lol',
+  '젠레스 존 제로': 'series-zzz', '걸즈 앤 판처': 'series-girls-und-panzer',
+  '유희왕': 'series-yugioh', '원피스': 'series-one-piece', '프린세스 커넥트': 'series-priconne',
+  '명조': 'series-wuthering-waves', '제노블레이드': 'series-xenoblade', '오버워치': 'series-overwatch',
+  'pgr': 'series-pgr', '헤타리아': 'series-hetalia', '리버스:1999': 'series-reverse1999',
+  'reverse:1999': 'series-reverse1999', '스플래툰': 'series-splatoon', 'mega man': 'series-megaman',
+  'senran kagura': 'series-senran-kagura', 'chainsaw man': 'series-chainsaw-man',
+  '홀로라이브': 'series-hololive', '보컬로이드': 'series-vocaloid', '클로저스': 'series-closers',
+  '던전앤파이터': 'series-dnf', '디지몬': 'series-digimon', '쿠키런': 'series-cookierun',
+  'helltaker': 'series-helltaker', 'apex legends': 'series-apex', 'tales': 'series-tales',
+  'umineko': 'series-umineko', 'neptunia': 'series-neptunia', 'guilty gear': 'series-guilty-gear',
+  'skullgirls': 'series-skullgirls', 'housamo': 'series-housamo', 'honkai impact': 'series-honkai-impact',
+  'street fighter': 'series-street-fighter', '나루토': 'series-naruto',
+  'sousou no frieren': 'series-frieren', 'sao': 'series-sao', 'omori': 'series-omori',
+  'nijisanji': 'series-nijisanji', 'dragon ball': 'series-dragon-ball', '드래곤볼': 'series-dragon-ball'
+};
 function folderTileHtml(f) {
-  var key = f.thumbTile ? displayThumb(f.thumbTile) : '';
+  var key = SERIES_LOGO[f.name] || (f.thumbTile ? displayThumb(f.thumbTile) : '');
   var body = key
     ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy"></span>' +
       '<span class="tile-name">' + esc(f.name) + '</span>'
