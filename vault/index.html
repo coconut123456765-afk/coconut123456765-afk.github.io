@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261216-favsync1">
+<link rel="stylesheet" href="assets/app.css?v=20261216-charfolder1">
 </head>
 <body>
 <header class="topbar">
@@ -141,6 +141,7 @@ try {
   </section>
 
   <section id="tabView" aria-label="타일 목록">
+    <div id="folderBar" class="folder-bar hidden" aria-label="시리즈 폴더 이동"></div>
     <div id="tileGrid" class="tile-grid"></div>
     <div class="more-wrap"><button id="tabMoreBtn" class="btn btn-plate" type="button">더 보기</button></div>
     <p id="emptyState" class="empty-state hidden">빈 칸 — 이 탭에는 아직 타일이 없습니다.</p>
@@ -284,6 +285,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261216-favsync1"></script>
+<script src="assets/app.js?v=20261216-charfolder1"></script>
 </body>
 </html>

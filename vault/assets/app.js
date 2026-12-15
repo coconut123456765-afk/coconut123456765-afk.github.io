@@ -23,9 +23,9 @@ var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레
 
 /* ---------- 시리즈 기준 (PLAN.md 기준값, 런타임에 prompt 괄호에서 파생) ---------- */
 var SERIES = [
-  { ko: '포켓몬', aliases: ['pokemon', 'pocket monsters'] },
+  { ko: '포켓몬', aliases: ['pokemon', 'pocket monsters', '포켓몬스터'] },
   { ko: '페이트', aliases: ['fate', 'fate/grand order', 'fate/stay night', 'fate series', 'fate/apocrypha', 'fate/kaleid liner', 'fate/extra', 'fate/strange fake', 'fate/samurai remnant'] },
-  { ko: '칸코레', aliases: ['kancolle', 'kantai collection'] },
+  { ko: '칸코레', aliases: ['kancolle', 'kantai collection', '함대 컬렉션'] },
   { ko: '아이돌마스터', aliases: ['idolmaster', 'the idolmaster', 'idolmaster cinderella girls', 'idolmaster million live', 'idolmaster shiny colors', 'idolmaster side m'] },
   { ko: '블루아카이브', aliases: ['blue archive'] },
   { ko: '명일방주', aliases: ['arknights'] },
@@ -50,7 +50,21 @@ var SERIES = [
   { ko: '명조', aliases: ['wuthering waves', 'wuthering', 'meichao'] },
   { ko: '헤타리아', aliases: ['hetalia'] },
   { ko: 'pgr', aliases: ['pgr', 'punishing: gray raven', 'punishing gray raven'] },
-  { ko: 'mega man', aliases: ['mega man', 'megaman', 'rockman'] }
+  { ko: 'mega man', aliases: ['mega man', 'megaman', 'rockman'] },
+  { ko: '젠레스 존 제로', aliases: ['zenless zone zero', 'zzz'] },
+  { ko: '유희왕', aliases: ['yu-gi-oh!', 'yu-gi-oh', 'yugioh'] },
+  { ko: '홀로라이브', aliases: ['hololive'] },
+  { ko: '보컬로이드', aliases: ['vocaloid'] },
+  { ko: '클로저스', aliases: ['closers'] },
+  { ko: '던전앤파이터', aliases: ['dungeon and fighter', 'dungeon fighter online', 'dnf'] },
+  { ko: '디지몬', aliases: ['digimon'] },
+  { ko: '프리큐어', aliases: ['precure', 'pretty cure'] },
+  { ko: '러브라이브', aliases: ['love live!', 'love live'] },
+  { ko: '뱅드림', aliases: ['bang dream!', 'bang dream', 'bandori'] },
+  { ko: '나루토', aliases: ['naruto'] },
+  { ko: '드래곤볼', aliases: ['dragon ball'] },
+  { ko: '세일러문', aliases: ['sailor moon', 'bishoujo senshi sailor moon'] },
+  { ko: '쿠키런', aliases: ['cookie run'] }
 ];
 var NON_SERIES = { '1stcostume': 1, '2ndcostume': 1, '3rdcostume': 1, 'character': 1, '1st': 1, '2nd': 1, '3rd': 1, '1차의상': 1, '캐릭터': 1 };
 
@@ -78,6 +92,7 @@ var state = {
   globalQuery: '',
   grpFilter: '',
   seriesFilter: '',
+  charFolder: null, // 캐릭터 탭(18) 시리즈 폴더: null=폴더 목록, '__all__'=전체, 그 외=시리즈 이름('기타' 포함)
   outfitSub: 'all', // 의상 탭 서브탭 (트렁크 규칙) — 전체/유니폼/사복/랜덤존/판타지/기타, 세션 전용
   shown: PAGE,
   globalShown: PAGE,
@@ -668,6 +683,45 @@ function deriveSeries(tile) {
     if (hit) return hit;
   }
   return '';
+}
+/* 캐릭터 탭 시리즈 폴더.
+   시리즈 판정: 프롬 첫 줄 괄호 한정자 -> 한국어 매핑(SERIES) -> series 필드 -> '기타'.
+   (괄호 없는 타일이 많아 series 필드를 함께 봐야 '기타'가 절반을 넘지 않는다) */
+var _folderCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+function folderSeriesOf(tile) {
+  if (_folderCache && _folderCache.has(tile)) return _folderCache.get(tile);
+  var result = '기타';
+  var firstLine = String(tile.prompt || '').split('\n')[0];
+  var parens = firstLine.match(/\(([^()]*)\)/g) || [];
+  for (var i = parens.length - 1; i >= 0; i--) {
+    var inner = parens[i].slice(1, -1).trim();
+    if (!inner || NON_SERIES[normSeriesKey(inner)]) continue;
+    result = matchSeriesKey(inner) || inner;
+    break;
+  }
+  if (result === '기타' && tile.series && !NON_SERIES[normSeriesKey(tile.series)]) {
+    result = matchSeriesKey(tile.series) || tile.series;
+  }
+  if (_folderCache) _folderCache.set(tile, result);
+  return result;
+}
+function charFolders(tiles) {
+  var map = {};
+  tiles.forEach(function (t) {
+    var s = folderSeriesOf(t);
+    if (!map[s]) map[s] = { name: s, count: 0, thumbTile: null };
+    map[s].count++;
+    if (!map[s].thumbTile && displayThumb(t)) map[s].thumbTile = t;
+  });
+  return Object.keys(map).map(function (k) { return map[k]; })
+    .sort(function (a, b) {
+      if (a.name === '기타') return 1;
+      if (b.name === '기타') return -1;
+      return b.count - a.count || a.name.localeCompare(b.name, 'ko');
+    });
+}
+function inCharFolderMode() {
+  return state.activeTabId === 18 && !state.query.trim();
 }
 function seriesChips(tiles) {
   var counts = {};
@@ -1370,6 +1424,8 @@ function filteredTiles() {
     // (기존: 빈 그룹 타일은 '(그룹 없음)' 칩을 눌러도 0건이 나왔음 — 의상 탭 42개 전부 해당)
     if (state.grpFilter && (t.grp || '(그룹 없음)') !== state.grpFilter) return false;
     if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
+    if (state.activeTabId === 18 && !q && state.charFolder && state.charFolder !== '__all__' &&
+        folderSeriesOf(t) !== state.charFolder) return false;
     // 의상 탭 서브탭 필터 (트렁크 규칙) — 'all'도 랜덤 타일은 제외
     if (state.activeTabId === MIRROR_TAB_ID && !outfitSubMatch(t, state.outfitSub)) return false;
     return tileMatchesPrepared(t, prepared);
@@ -1564,9 +1620,80 @@ function wireTiles(gridEl, tilesOf) {
   });
 }
 
+function folderTileHtml(f) {
+  var key = f.thumbTile ? displayThumb(f.thumbTile) : '';
+  var body = key
+    ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy"></span>' +
+      '<span class="tile-name">' + esc(f.name) + '</span>'
+    : '<span class="tile-media"><span class="tile-noimg">' +
+      '<span class="tile-cho">' + esc(firstChoseong(f.name)) + '</span>' +
+      '<span class="tile-title">' + esc(f.name) + '</span></span></span>';
+  return '<article class="tile folder-tile"><div class="tile-lid"></div>' +
+    '<button type="button" class="tile-body" data-folder="' + esc(f.name) + '" aria-label="' + esc(f.name) + ' 폴더 열기">' +
+    body + '<span class="folder-count">' + f.count + '명</span></button></article>';
+}
+function renderFolderBar() {
+  var bar = $('folderBar');
+  if (!bar) return;
+  if (state.activeTabId !== 18) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+  bar.classList.remove('hidden');
+  var q = state.query.trim();
+  var html = '';
+  if (q) {
+    html = '<span class="folder-bar-title">전체 캐릭터에서 검색 중</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-folder-nav="folders">← 시리즈 폴더</button>';
+  } else if (state.charFolder === null) {
+    html = '<span class="folder-bar-title">시리즈 폴더</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-folder-nav="__all__">전체보기</button>';
+  } else {
+    html = '<button type="button" class="btn btn-ghost btn-sm" data-folder-nav="folders">← 시리즈 폴더</button>' +
+      '<span class="folder-bar-title">' + esc(state.charFolder === '__all__' ? '전체 캐릭터' : state.charFolder) + '</span>' +
+      (state.charFolder !== '__all__'
+        ? '<button type="button" class="btn btn-ghost btn-sm" data-folder-nav="__all__">전체보기</button>' : '');
+  }
+  bar.innerHTML = html;
+  bar.querySelectorAll('[data-folder-nav]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var nav = b.getAttribute('data-folder-nav');
+      state.charFolder = nav === 'folders' ? null : nav;
+      if (nav === 'folders' && state.query) { state.query = ''; $('tabSearch').value = ''; }
+      state.shown = PAGE;
+      renderChips(); renderGrid();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+}
 function renderGrid() {
-  var list = filteredTiles();
+  renderFolderBar();
   var grid = $('tileGrid');
+  // 캐릭터 탭 폴더 목록: 검색 중이 아니고 폴더를 안 골랐으면 시리즈 폴더부터
+  if (inCharFolderMode() && state.charFolder === null) {
+    var base = currentTiles().filter(function (t) {
+      return !state.grpFilter || (t.grp || '(그룹 없음)') === state.grpFilter;
+    });
+    var folders = charFolders(base);
+    var fshow = folders.slice(0, state.shown);
+    grid.innerHTML = fshow.map(folderTileHtml).join('');
+    grid.querySelectorAll('[data-folder]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.charFolder = b.getAttribute('data-folder');
+        state.shown = PAGE;
+        renderChips(); renderGrid();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    var fremain = folders.length - state.shown;
+    $('tabMoreBtn').style.display = fremain > 0 ? '' : 'none';
+    $('tabMoreBtn').textContent = fremain > 0 ? ('더 보기 · 폴더 ' + fremain + '개 남음') : '더 보기';
+    $('emptyState').classList.toggle('hidden', folders.length > 0);
+    if (!folders.length) $('emptyState').textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
+    var ftab = tabById(state.activeTabId);
+    $('statusLine').textContent = ftab
+      ? ftab.name + ' · 총 ' + currentTiles().length + '개 · 시리즈 폴더 ' + folders.length + '개 · 표시 ' + fshow.length + '개'
+      : '';
+    return;
+  }
+  var list = filteredTiles();
   var show = list.slice(0, state.shown);
   grid.innerHTML = show.map(function (t) { return tileHtml(t); }).join('');
   wireTiles(grid, function (tabId, id) { return findTile(tabId, id); });
@@ -1576,6 +1703,7 @@ function renderGrid() {
   var tab = tabById(state.activeTabId);
   var empty = $('emptyState');
   var hasFilter = state.query || state.grpFilter || state.seriesFilter ||
+    (state.activeTabId === 18 && state.charFolder && state.charFolder !== '__all__') ||
     (state.activeTabId === MIRROR_TAB_ID && state.outfitSub !== 'all');
   if (list.length === 0) {
     if (!tab) empty.textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
@@ -1708,8 +1836,8 @@ function renderChips() {
     });
     row.appendChild(c);
   });
-  // 시리즈 칩 — 캐릭터 탭(id 18)
-  if (state.activeTabId === 18) {
+  // 시리즈 칩 — 캐릭터 탭은 폴더 화면이 대신하므로 표시하지 않는다
+  if (false) {
     var chips = seriesChips(tiles);
     if (chips.length) {
       var sep = document.createElement('span');
@@ -1799,6 +1927,7 @@ function selectTab(tabId, focusSearch) {
   state.query = '';
   state.grpFilter = '';
   state.seriesFilter = '';
+  state.charFolder = null; // 캐릭터 탭에 들어오면 시리즈 폴더부터
   state.outfitSub = 'all'; // 탭을 바꾸면 의상 서브탭을 전체로 초기화
   state.shown = PAGE;
   state.catEdit = false; // 탭을 바꾸면 카테고리 편집 모드를 끈다
@@ -1867,7 +1996,7 @@ function deleteTab(tabId) {
   cleanupTabState(tabId);
   persistToFirebase([], [tabId]);
   if (state.activeTabId === tabId) state.activeTabId = state.tabOrder[0] != null ? state.tabOrder[0] : null;
-  state.query = ''; state.grpFilter = ''; state.seriesFilter = ''; state.shown = PAGE;
+  state.query = ''; state.grpFilter = ''; state.seriesFilter = ''; state.charFolder = null; state.shown = PAGE;
   $('tabSearch').value = '';
   renderAll();
   toast('탭을 삭제했어요');
