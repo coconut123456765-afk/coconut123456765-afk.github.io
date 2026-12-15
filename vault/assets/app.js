@@ -845,7 +845,30 @@ function persistOnce(changedTabIds, removedTabIds) {
 /* 타일 내용 변경 시 호출: 해당 탭 타일 + tabs 메타를 바로 RTDB에 쓴다. */
 function saveTabTiles(tabId) {
   globalCache.clear();
-  return persistToFirebase([tabId], []);
+  var extra = syncLinkedTiles(tabId);
+  return persistToFirebase([tabId].concat(extra), []);
+}
+/* 최애 탭(19)과 캐릭터 탭(18) 연결 타일 동기화.
+   linkId(최애->캐릭터)/favId(캐릭터->최애)가 있으면 썸네일·바리에이션·프롬을 양쪽에 맞춘다. */
+function syncLinkedTiles(tabId) {
+  if (tabId !== 18 && tabId !== 19) return [];
+  var src = (state.tiles[tabId] || []);
+  var dstTab = tabId === 19 ? 18 : 19;
+  var dst = (state.tiles[dstTab] || []);
+  if (!dst.length) return [];
+  var byId = {};
+  dst.forEach(function (t) { byId[t.id] = t; });
+  var changed = false;
+  src.forEach(function (t) {
+    var pairId = tabId === 19 ? t.linkId : t.favId;
+    if (!pairId || !byId[pairId]) return;
+    var p = byId[pairId];
+    ['thumb', 'variants', 'prompt'].forEach(function (k) {
+      var a = JSON.stringify(t[k] || null), b = JSON.stringify(p[k] || null);
+      if (a !== b) { p[k] = t[k] ? JSON.parse(a) : t[k]; changed = true; }
+    });
+  });
+  return changed ? [dstTab] : [];
 }
 /* 탭 메타(이름·순서·더보기·그룹 순서)만 바꿨을 때 호출. */
 function saveTabsMeta() {
