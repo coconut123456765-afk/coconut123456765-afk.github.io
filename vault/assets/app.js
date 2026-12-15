@@ -1362,7 +1362,7 @@ function filteredTiles() {
 /* Cloudinary 표시 URL. public_id 규칙: vault/<thumb키>.
    이미지는 저장소가 아니라 Cloudinary에 둔다. 로컬 vault/thumbs/는 쓰지 않는다. */
 function cloudinaryUrl(key, w) {
-  return 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload/w_' + w + ',q_auto,f_auto/vault/' + encodeURIComponent(key) + '.jpg';
+  return 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload/vault/' + encodeURIComponent(key) + '.jpg';
 }
 function firstChoseong(name) {
   var s = String(name || '');
