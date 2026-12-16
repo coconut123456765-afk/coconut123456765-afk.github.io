@@ -23,6 +23,18 @@ var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레
 
 /* ---------- 시리즈 기준 (PLAN.md 기준값, 런타임에 prompt 괄호에서 파생) ---------- */
 var SERIES = [
+  /* 영어 폴더 번역 (2026-12-16 t라운드): 한국어 정식명·나무위키 표기 근거, 정식 영어명은 유지 */
+  { ko: "방주지령", aliases: ["ark order"] },
+  { ko: "드래곤빌리지", aliases: ["dragon village"] },
+  { ko: "AFK 아레나", aliases: ["afk"] },
+  { ko: "사커스피리츠", aliases: ["soccer spirits"] },
+  { ko: "카오스 온라인", aliases: ["chaos online"] },
+  { ko: "아터리 기어", aliases: ["artery gear"] },
+  { ko: "브롤스타즈", aliases: ["brawl stars"] },
+  { ko: "라테일", aliases: ["latale"] },
+  { ko: "소드 오브 콘발라리아", aliases: ["sword of convallaria"] },
+  { ko: "소울워커", aliases: ["soulworker"] },
+  { ko: "메탈슬러그", aliases: ["metal slug"] },
   { ko: "방구석에 인어아가씨", aliases: ["boku no kanojo wa ningyohime!?"] },
   { ko: "언더 더 문", aliases: ["under the moon"] },
   { ko: "유적탐험대 팜&일", aliases: ["ruin explorers"] },
@@ -958,7 +970,7 @@ var SERIES = [
   { ko: "블랙★록 슈터", aliases: ["black rock shooter"] },
   { ko: "드래곤 퀘스트", aliases: ["dragon quest"] },
   { ko: "제로의 사역마", aliases: ["zero no tsukaima"] },
-  { ko: "전생했더니 슬라임이었던 건에 대하여", aliases: ["tensura"] },
+  { ko: "전생했더니 슬라임이었던 건에 대하여", aliases: ["tensura", "tensei shitara slime datta ken"] },
   { ko: "교향시편 에우레카 세븐", aliases: ["eureka seven"] },
   { ko: "오오카미", aliases: ["ookami"] },
   { ko: "블랙 클로버", aliases: ["black clover"] },
@@ -1005,7 +1017,7 @@ var SERIES = [
   { ko: "신비의 제왕", aliases: ["lord of the mysteries"] },
   { ko: "개구리 중사 케로로", aliases: ["keroro gunsou"] },
   { ko: "드라갈리아 로스트", aliases: ["dragalia lost"] },
-  { ko: "식물 vs 좀비", aliases: ["plants vs. zombies"] },
+  { ko: "식물 vs 좀비", aliases: ["plants vs. zombies", "plants vs zombies"] },
   { ko: "볼트론", aliases: ["voltron"] },
   { ko: "디제이맥스", aliases: ["djmax"] },
   { ko: "반조와 카주이의 대모험", aliases: ["banjo-kazooie"] },
@@ -1203,7 +1215,6 @@ var SERIES = [
   { ko: "코요테 래그타임 쇼", aliases: ["coyote ragtime show"] },
   { ko: "크러셔 죠", aliases: ["crusher joe"] },
   { ko: "amagamido", aliases: ["amagamido"] },
-  { ko: "ash", aliases: ["ash"] },
   { ko: "clover", aliases: ["clover"] },
   { ko: "에트라의 황당한 극장!", aliases: ["etra-chan wa mita!"] },
   { ko: "버츄어리얼", aliases: ["virtuareal"] },
@@ -1785,6 +1796,8 @@ var SERIES = [
 /* 시리즈가 아닌 괄호 한정자 (성별·형태·코스튬 등) — 폴더로 만들지 않는다 */
 var NON_SERIES = {
   /* 영어 폴더 정리 (2026-12-16): 작가명·일반개념 제외 (정규화 키) */
+  "konoshige": 1, "nilsunna": 1, "fellatrix": 1, "suizilla": 1, "yaigi": 1,
+  "usaginagomu": 1, "sakuragiren": 1, "artwhirl": 1, "modernmogal": 1,
   "1업(솔리드2)": 1,
   "31violence": 1,
   "404no2929": 1,
