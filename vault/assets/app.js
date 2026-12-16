@@ -538,7 +538,33 @@ var SERIES = [
   { ko: "용기폭발 뱅브레이번", aliases: ["bang bravern"] },
   { ko: "2025 희년", aliases: ["jubilee 2025"] },
   { ko: "나나시잉크", aliases: ["Nanashi Inc."] },
-  { ko: "파이널 판타지 IV", aliases: ["ff4"] }
+  { ko: "파이널 판타지 IV", aliases: ["ff4"] },
+  { ko: "플라워 나이트 걸", aliases: ["flower knight girl"] },
+  { ko: "퀸즈 블레이드", aliases: ["queen's blade"] },
+  { ko: "마스터 오브 이터니티", aliases: ["master of eternity"] },
+  { ko: "진삼국무쌍", aliases: ["shin sangoku musou", "dynasty warriors"] },
+  { ko: "닷핵", aliases: [".hack"] },
+  { ko: "몬스터 스트라이크", aliases: ["monster strike"] },
+  { ko: "천화백검", aliases: ["tenka hyakken"] },
+  { ko: "듀얼 마스터즈", aliases: ["duel masters"] },
+  { ko: "위크로스", aliases: ["wixoss"] },
+  { ko: "봄버걸", aliases: ["bombergirl"] },
+  { ko: "킹스레이드", aliases: ["king's raid"] },
+  { ko: "오소마츠상", aliases: ["osomatsu-san"] },
+  { ko: "카오스 제로 나이트메어", aliases: ["chaos zero nightmare"] },
+  { ko: "황금의 태양", aliases: ["golden sun"] },
+  { ko: "메기도72", aliases: ["megido72"] },
+  { ko: "전국오토메", aliases: ["sengoku otome"] },
+  { ko: "드래곤즈 크라운", aliases: ["dragon's crown"] },
+  { ko: "워크래프트", aliases: ["warcraft"] },
+  { ko: "하이스쿨 DxD", aliases: ["high school dxd"] },
+  { ko: "레프트 4 데드", aliases: ["left 4 dead"] },
+  { ko: "팝픈뮤직", aliases: ["pop'n music"] },
+  { ko: "남자 고교생의 일상", aliases: ["danshi koukousei"] },
+  { ko: "타워 오브 판타지", aliases: ["tower of fantasy"] },
+  { ko: "닌자라", aliases: ["ninjala"] },
+  { ko: "소울칼리버", aliases: ["soulcalibur"] },
+  { ko: "방과후의 플레이아데스", aliases: ["houkago no pleiades"] }
 ];
 /* 시리즈가 아닌 괄호 한정자 (성별·형태·코스튬 등) — 폴더로 만들지 않는다 */
 var NON_SERIES = {
@@ -548,7 +574,8 @@ var NON_SERIES = {
   'adult': 1, 'child': 1, 'chibi': 1, 'animal': 1, 'human': 1,
   'girl': 1, 'boy': 1, 'woman': 1, 'man': 1, 'form': 1, 'costume': 1,
   'schooluniform': 1, 'swimsuit': 1, 'bunnysuit': 1, 'maid': 1,
-  '피메일': 1, '여성': 1, '남성': 1, '어린시절': 1
+  '피메일': 1, '여성': 1, '남성': 1, '어린시절': 1,
+  'racehorse': 1, 'voiceactor': 1, 'reallife': 1, '경주마': 1, '성우': 1
 };
 
 /* 이름 교차 별칭 (한글 ↔ 영어) */
