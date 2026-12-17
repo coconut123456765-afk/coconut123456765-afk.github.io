@@ -5405,7 +5405,7 @@ function preloadAll() {
   /* 시작할 때 전부 받지 않는다. 캐릭터 탭(18)은 인덱스조차 들어갈 때 받고,
      큰 탭은 전체 검색을 할 때 받는다. 작은 탭만 뒤에서 천천히 준비한다. */
   var queue = state.tabs.filter(function (t) {
-    return t.id !== 18 && !state.loadedTabs[t.id] && (t.tileCount || 0) <= 3000;
+    return t.id !== 18 && !state.loadedTabs[t.id] && (t.tileCount || 0) <= 1200;
   }).map(function (t) { return t.id; });
   var done = 0;
   function tick() {
