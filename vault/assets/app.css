@@ -308,6 +308,14 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .tile-act:last-child { border-right: 0; }
 .tile-act:hover { color: var(--brass); }
 .tile-act.danger { color: var(--danger); }
+.tile-act.adopt { color: var(--brass); font-weight: 700; }
+.tile-act.adopt.on { background: var(--brass); color: #16130a; }
+/* 채택 모달 */
+.adopt-card { max-width: 400px; }
+.adopt-name { font-family: var(--font-display); font-size: 20px; margin: 0 0 4px; }
+.adopt-groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.adopt-group { width: 100%; padding: 14px 4px; font-size: 16px; }
+.adopt-group.on { outline: 2px solid var(--brass); outline-offset: 2px; font-weight: 700; }
 .copy-badge {
   position: absolute; top: 14px; right: 10px; z-index: 4;
   background: var(--hazard); color: #000; font-size: 11px; font-weight: 700;

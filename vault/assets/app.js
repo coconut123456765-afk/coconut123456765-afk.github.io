@@ -4577,6 +4577,10 @@ function updateEditVisibility() {
   });
   var d = $('editTileBtn'); if (d) d.style.display = on ? '' : 'none';
   var dd = $('deleteTileBtn'); if (dd) dd.style.display = on ? '' : 'none';
+  var ad = $('adoptDetailBtn');
+  if (ad && state.detailTile) {
+    ad.style.display = (on && !state.detailTile.mirror && state.detailTile.tabId !== 19) ? '' : 'none';
+  }
   if (!on && state.reorderMode) {
     state.reorderMode = false;
     $('tabStrip').classList.remove('reorder-on');
@@ -4694,7 +4698,27 @@ function saveTabTiles(tabId, charChange) {
   if (tabId === 19) {
     return persistToFirebase([19], []).then(function () { return syncFavToChar(); });
   }
-  return persistToFirebase([tabId], []);
+  return persistToFirebase([tabId], []).then(function () { return syncTabToFav(tabId); });
+}
+/* 캐릭터 외 탭 타일을 수정하면 채택 복사본(최애 탭)에도 썸네일·바리에이션·프롬을 맞춘다. */
+function syncTabToFav(tabId) {
+  return loadTabTiles(19).then(function () {
+    var favs19 = state.tiles[19] || [];
+    var src = state.tiles[tabId] || [];
+    var byId = {};
+    src.forEach(function (t) { byId[t.id] = t; });
+    var changed = false;
+    favs19.forEach(function (fav) {
+      if (!fav.linkId || (fav.linkTabId || 18) !== tabId || !byId[fav.linkId]) return;
+      var s = byId[fav.linkId];
+      ['thumb', 'variants', 'prompt'].forEach(function (k) {
+        var a = JSON.stringify(s[k] || null), b = JSON.stringify(fav[k] || null);
+        if (a !== b) { if (s[k]) fav[k] = JSON.parse(a); else delete fav[k]; changed = true; }
+      });
+    });
+    if (changed) return persistToFirebase([19], []);
+    return null;
+  }).catch(function () { return null; });
 }
 /* 최애 탭(19)과 캐릭터 탭(18) 연결 타일 동기화.
    linkId(최애->캐릭터)/favId(캐릭터->최애)가 있으면 썸네일·바리에이션·프롬을 양쪽에 맞춘다. */
@@ -5450,6 +5474,22 @@ function syncFavToChar() {
     var chain = Promise.resolve();
     linked.forEach(function (fav) {
       chain = chain.then(function () {
+        if ((fav.linkTabId || 18) !== 18) {
+          // 캐릭터 외 탭에서 채택한 복사본 — 그 탭 타일에 맞춘다
+          return loadTabTiles(fav.linkTabId).then(function () {
+            var arr = state.tiles[fav.linkTabId] || [];
+            for (var i = 0; i < arr.length; i++) {
+              if (arr[i].id !== fav.linkId) continue;
+              var changed = false;
+              ['thumb', 'variants', 'prompt'].forEach(function (k) {
+                var a = JSON.stringify(fav[k] || null), b = JSON.stringify(arr[i][k] || null);
+                if (a !== b) { if (fav[k]) arr[i][k] = JSON.parse(a); else delete arr[i][k]; changed = true; }
+              });
+              if (changed) updates['vault/tiles/' + fav.linkTabId] = arr.map(stripTile);
+              break;
+            }
+          });
+        }
         var shard = charSearchShardOf(fav.linkId);
         return fbRef('vault/charSearch/' + shard + '/' + fav.linkId).once('value').then(function (snap) {
           var e = snap.val();
@@ -5757,9 +5797,12 @@ function tileHtml(tile) {
   // 로그인 전에는 수정·삭제 버튼을 아예 안 그린다 (편집은 Don만)
   // 즐겨찾기 별은 하단 툴바가 길어져서 왼쪽 위 오버레이로 둔다 (tile-fav)
   var canEdit = isSignedIn();
+  var adopted = (canEdit && !tile.mirror && tile.tabId !== 19) ? adoptLinkOf(tile) : null;
   var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
     (tile.mirror ? '' :
       (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
+      (canEdit && tile.tabId !== 19 ? '<button type="button" class="tile-act adopt' + (adopted ? ' on' : '') + '" data-act="adopt" title="최애 탭에 채택">' +
+        (adopted ? '채택·' + esc(adopted.grp || '') : '채택') + '</button>' : '') +
       (canEdit ? '<button type="button" class="tile-act" data-act="edit">수정</button>' +
       '<button type="button" class="tile-act danger" data-act="del">삭제</button>' : ''));
   var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
@@ -5875,6 +5918,7 @@ function wireTiles(gridEl, tilesOf) {
         resolveCharTile(tile).then(function (full) {
           tile = full;
           if (act === 'view') openDetail(full);
+          else if (act === 'adopt') openAdopt(full);
           else if (act === 'neg') copyText(full.uc || '', '네거티브를 복사했어요');
           else if (act === 'edit') openEdit(full);
           else if (act === 'del') deleteTile(full);
@@ -8788,11 +8832,107 @@ function setThumbInto(imgEl, wrapEl, tile) {
   pre.onerror = function () { wrapEl.classList.add('hidden'); };
   pre.src = url;
 }
+/* ---------- 채택 (최애 탭에 넣기) ----------
+   타일/상세의 '채택' 버튼 → 최애·단골·장난감 중 골라 최애 탭(19)에
+   동기화 링크(linkId/linkTabId ↔ favId)로 복사본을 넣는다.
+   이미 채택돼 있으면 그룹 변경·해제할 수 있다. */
+var ADOPT_GROUPS = ['최애', '단골', '장난감'];
+function adoptLinkOf(tile) {
+  var favs19 = state.tiles[19] || [];
+  for (var i = 0; i < favs19.length; i++) {
+    var f = favs19[i];
+    if (tile.favId && f.id === tile.favId) return f;
+    if (f.linkId === tile.id && (f.linkTabId || 18) === tile.tabId) return f;
+  }
+  return null;
+}
+function adoptBtnLabel(tile) {
+  var f = adoptLinkOf(tile);
+  return f ? '채택·' + (f.grp || '') : '채택';
+}
+function openAdopt(tile) {
+  if (!requireAuth()) return;
+  if (!tile || tile.mirror || tile.tabId === 19) return;
+  resolveCharTile(tile).then(function (full) {
+    return loadTabTiles(19).then(function () {
+      state.adoptTile = full;
+      var cur = adoptLinkOf(full);
+      $('adoptName').textContent = full.name || '';
+      $('adoptState').textContent = cur
+        ? '지금 최애 탭 「' + (cur.grp || '') + '」에 있어요. 다른 그룹을 누르면 옮겨져요.'
+        : '최애 탭 어디에 넣을까요?';
+      document.querySelectorAll('[data-adopt-group]').forEach(function (b) {
+        b.classList.toggle('on', !!cur && b.dataset.adoptGroup === cur.grp);
+      });
+      $('adoptReleaseBtn').classList.toggle('hidden', !cur);
+      openModal('adoptModal');
+    });
+  });
+}
+function persistAdoptSource(tile) {
+  if (tile.tabId === 18) {
+    return saveTabTiles(18, { tile: tile, prevFolder: tile._charFolder || folderSeriesOf(tile) });
+  }
+  return persistToFirebase([tile.tabId], []);
+}
+function applyAdopt(group) {
+  var tile = state.adoptTile;
+  if (!tile || !requireAuth()) return;
+  var favs19 = state.tiles[19] || (state.tiles[19] = []);
+  var cur = adoptLinkOf(tile);
+  closeModal('adoptModal');
+  if (!group) {
+    // 해제
+    if (!cur) return;
+    favs19.splice(favs19.indexOf(cur), 1);
+    delete tile.favId;
+    persistAdoptSource(tile).then(function () { return persistToFirebase([19], []); }).then(function () {
+      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+      toast('채택을 해제했어요');
+    });
+    return;
+  }
+  if (cur) {
+    cur.grp = group;
+    tile.favId = cur.id;
+    persistAdoptSource(tile).then(function () { return saveTabTiles(19); }).then(function () {
+      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+      toast('「' + group + '」으로 옮겼어요');
+    });
+    return;
+  }
+  var newId = favs19.reduce(function (m, x) { return Math.max(m, x.id || 0); }, 37662) + 1;
+  var copy = {
+    id: newId, tabId: 19, grp: group, name: tile.name || '',
+    prompt: tile.prompt || '', linkId: tile.id, linkTabId: tile.tabId
+  };
+  ['uc', 'thumb', 'description', 'keyword', 'series', 'postCount'].forEach(function (k) {
+    if (tile[k]) copy[k] = tile[k];
+  });
+  if (Array.isArray(tile.variants) && tile.variants.length) {
+    copy.variants = JSON.parse(JSON.stringify(tile.variants));
+  }
+  tile.favId = newId;
+  favs19.push(copy);
+  persistAdoptSource(tile).then(function () { return saveTabTiles(19); }).then(function () {
+    renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+    toast('「' + group + '」에 채택했어요');
+  });
+}
 function openDetail(tile) {
   state.detailTile = tile;
   // 미러 타일은 상세에서도 수정·삭제를 안 보여준다 — TRUNK 미러 표시로 이유를 알린다
   $('editTileBtn').style.display = tile.mirror ? 'none' : '';
   $('deleteTileBtn').style.display = tile.mirror ? 'none' : '';
+  $('adoptDetailBtn').style.display = (tile.mirror || tile.tabId === 19 || !isSignedIn()) ? 'none' : '';
+  $('adoptDetailBtn').textContent = adoptBtnLabel(tile);
+  if (!tile.mirror && tile.tabId !== 19) {
+    loadTabTiles(19).then(function () {
+      if (state.detailTile && state.detailTile.id === tile.id) {
+        $('adoptDetailBtn').textContent = adoptBtnLabel(tile);
+      }
+    }).catch(function () {});
+  }
   $('detailMirror').classList.toggle('hidden', !tile.mirror);
   $('detailName').textContent = tile.name || '';
   $('favDetailBtn').textContent = isFav(tile.tabId, tile.id) ? '★ 즐겨찾기 해제' : '☆ 즐겨찾기';
@@ -9361,6 +9501,11 @@ function init() {
   $('copyUcBtn').addEventListener('click', function () { copyText($('detailUc').value, '네거티브를 복사했어요'); });
   $('editTileBtn').addEventListener('click', function () { if (state.detailTile) openEdit(state.detailTile); });
   $('favDetailBtn').addEventListener('click', function () { if (state.detailTile) toggleFav(state.detailTile); });
+  $('adoptDetailBtn').addEventListener('click', function () { if (state.detailTile) openAdopt(state.detailTile); });
+  document.querySelectorAll('[data-adopt-group]').forEach(function (b) {
+    b.addEventListener('click', function () { applyAdopt(b.dataset.adoptGroup); });
+  });
+  $('adoptReleaseBtn').addEventListener('click', function () { applyAdopt(null); });
   $('favRemoteToggle').addEventListener('click', function () { setFavRemoteOpen(true); renderFavRemote(); });
   $('favRemoteFold').addEventListener('click', function () { setFavRemoteOpen(false); });
   $('favRemoteSide').addEventListener('click', function () {

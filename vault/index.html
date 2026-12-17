@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261217-varthumbfix1">
+<link rel="stylesheet" href="assets/app.css?v=20261218-adopt1">
 </head>
 <body>
 <header class="topbar">
@@ -177,8 +177,28 @@ try {
     <textarea id="detailUc" readonly rows="2" class="hidden"></textarea>
     <div class="btn-row">
       <button id="favDetailBtn" class="btn btn-plate" type="button">☆ 즐겨찾기</button>
+      <button id="adoptDetailBtn" class="btn btn-brass" type="button">채택</button>
       <button id="editTileBtn" class="btn btn-plate" type="button">수정</button>
       <button id="deleteTileBtn" class="btn btn-danger" type="button">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 채택 모달 — 최애 탭 그룹(최애/단골/장난감) 선택 -->
+<div id="adoptModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="adoptTitle">
+  <div class="modal-card adopt-card">
+    <button class="modal-close" type="button" data-close="adoptModal" aria-label="닫기">✕</button>
+    <h2 id="adoptTitle" class="modal-title">채택</h2>
+    <p id="adoptName" class="adopt-name"></p>
+    <p id="adoptState" class="hint"></p>
+    <div class="adopt-groups">
+      <button class="btn btn-brass adopt-group" type="button" data-adopt-group="최애">최애</button>
+      <button class="btn btn-plate adopt-group" type="button" data-adopt-group="단골">단골</button>
+      <button class="btn btn-plate adopt-group" type="button" data-adopt-group="장난감">장난감</button>
+    </div>
+    <div class="btn-row">
+      <button id="adoptReleaseBtn" class="btn btn-danger hidden" type="button">채택 해제</button>
+      <button class="btn btn-ghost" type="button" data-close="adoptModal">취소</button>
     </div>
   </div>
 </div>
@@ -285,6 +305,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261217-varthumbfix1"></script>
+<script src="assets/app.js?v=20261218-adopt1"></script>
 </body>
 </html>
