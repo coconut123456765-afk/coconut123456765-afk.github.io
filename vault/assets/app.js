@@ -8590,10 +8590,32 @@ function renderGlobal() {
   $('globalTitle').textContent = '전체 검색: “' + q + '” — ' + state.globalResults.length + '개' +
     (state._globalProgress ? ' (' + state._globalProgress + ')' :
       (loadedCount < state.tabs.length - 1 ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : ''));
-  var show = state.globalResults.slice(0, state.globalShown);
-  $('globalGrid').innerHTML = show.map(function (r) {
-    return tileHtml(r.tile);
-  }).join('');
+  /* 검색 결과는 탭별로 묶어 보여준다 — 탭 순서대로, 탭 안에서는 점수순 유지 */
+  var tabRank = {};
+  (state.tabOrder || []).forEach(function (id, i) { tabRank[id] = i; });
+  var grouped = state.globalResults.slice().sort(function (a, b) {
+    var ra = tabRank[a.tab.id] != null ? tabRank[a.tab.id] : 9999;
+    var rb = tabRank[b.tab.id] != null ? tabRank[b.tab.id] : 9999;
+    return ra !== rb ? ra - rb : b.score - a.score;
+  });
+  var totals = {};
+  grouped.forEach(function (r) { totals[r.tab.id] = (totals[r.tab.id] || 0) + 1; });
+  var show = grouped.slice(0, state.globalShown);
+  var html = '', curTabId = null, shownInTab = 0;
+  show.forEach(function (r, i) {
+    if (r.tab.id !== curTabId) {
+      if (curTabId !== null) html += '</div></section>';
+      curTabId = r.tab.id;
+      shownInTab = show.filter(function (x) { return x.tab.id === curTabId; }).length;
+      html += '<section class="global-tab-group"><h3 class="global-tab-head">' + esc(r.tab.name) +
+        ' <span class="global-tab-count">' + totals[curTabId] + '개' +
+        (shownInTab < totals[curTabId] ? ' 중 ' + shownInTab + '개 표시' : '') + '</span></h3>' +
+        '<div class="tile-grid">';
+    }
+    html += tileHtml(r.tile);
+    if (i === show.length - 1) html += '</div></section>';
+  });
+  $('globalGrid').innerHTML = html;
   var gById = {};
   show.forEach(function (r) { gById[r.tile.tabId + ':' + r.tile.id] = r.tile; });
   wireTiles($('globalGrid'), function (tabId, id) { return gById[tabId + ':' + id] || findTile(tabId, id); });

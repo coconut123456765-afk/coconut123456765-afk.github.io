@@ -240,6 +240,9 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
    1024px 이상 보통 5열은 Don 지시(2026-12-06: 4개는 너무 커서 5개로) — 프로토타입 4열과 의도적으로 다름, 되돌리지 말 것 */
 main { max-width: 1440px; margin: 0 auto; padding: 0 16px; }
 .section-title { font-family: var(--font-display); font-size: 17px; padding: 0; font-weight: 400; }
+.global-tab-group { margin: 18px 0 6px; }
+.global-tab-head { font-family: var(--font-display); font-size: 15px; font-weight: 400; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--brass); }
+.global-tab-count { color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; font-size: 13px; }
 .tile-grid {
   display: grid; grid-template-columns: repeat(2, 1fr);
   gap: 12px; padding: 12px 0;
