@@ -3665,7 +3665,8 @@ var NAME_ALIASES = [
   ['아니스', ['anis', 'anise']], ['아루', ['aru']], ['릴파', ['lilpa']], ['카린', ['karin']],
   ['포켓몬', ['pokemon']], ['페이트', ['fate']], ['칸코레', ['kancolle']],
   ['아이돌마스터', ['idolmaster']], ['블루아카이브', ['bluearchive']], ['명일방주', ['arknights']],
-  ['동방', ['touhou']], ['원신', ['genshin']], ['우마무스메', ['umamusume']],
+  ['동방', ['touhou', 'touhouproject']], ['원신', ['genshin', 'genshinimpact']],
+  ['쿠키런', ['cookierun']], ['우마무스메', ['umamusume']],
   ['소녀전선', ['girlsfrontline']], ['케모노프렌즈', ['kemonofriends']], ['니케', ['nikke']],
   ['스플래툰', ['splatoon']], ['오버워치', ['overwatch']], ['헤타리아', ['hetalia']],
   ['원피스', ['onepiece']], ['명조', ['wutheringwaves']]
@@ -4282,13 +4283,26 @@ function getSearchIndex(tile) {
   return idx;
 }
 function diceWithPrefilter(tok, tokBigrams, word) {
-  // 공유 바이그램이 하나도 없으면 dice ≥ 0.55가 될 수 없음
-  // (dice = 2*inter/(sA+sB) ≥ 0.55이면 inter ≥ 1이 반드시 필요)
+  // 공유 바이그램이 하나도 없으면 dice ≥ 0.7이 될 수 없음
   // — 이 조건만으로 거름. 길이 bound는 집합 크기와 달라 거짓 음성을 낼 수 있어 쓰지 않음.
   var shared = false;
   for (var i = 0; i < tokBigrams.length; i++) if (word.indexOf(tokBigrams[i]) !== -1) { shared = true; break; }
   if (!shared) return 0;
   return dice(tok, word);
+}
+/* 편집 거리 1 이내인지 (한 글자 교체·삽입·삭제) — '밀키웨이맛'→'밀크웨이맛' 같은 오타용.
+   dice로는 0.5라 못 잡지만 한 글자만 다른 경우는 오타로 본다. */
+function editDistance1(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  var i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
 }
 function tokenMatchesIndex(v, idx) {
   var tok = v.t;
@@ -4308,22 +4322,31 @@ function tokenMatchesIndex(v, idx) {
      나오던 원인). */
   if (v.alias) return false;
   // 부분 문자열(subsequence) + 가벼운 오타 허용(단어 단위 바이그램 유사도)
-  // subsequence는 한 단어 안에서만, 그 단어가 토큰보다 많이 길지 않을 때만
-  // 본다 — 필드 전체(특히 바리에이션 합본)를 훑으면 아무 타일이나 걸린다.
+  // subsequence는 한 단어 안에서만, 첫 글자가 같고 그 단어가 토큰보다
+  // 2자 넘게 길지 않을 때만 본다 — 느슨하면 'touhou'가 'toushirou'에 걸린다.
+  // dice는 0.8 이상 + 첫 글자 일치만 — 0.55면 '쿠키런'이 '쿠키'(쿠키 클리커
+  // 163명), '레이무'가 '레이', 'anastasia'가 'fantasia'(픽시브 판타지아
+  // 398명), 'genshin'이 'shingeki'·'genshiken'에 걸려 연관 없는 결과가
+  // 쏟아졌다. 편집 거리 1은 한글 토큰만 — 영어 로마자 이름은 한 글자 차이
+  // ('touhou'/'toudou')가 흔한 별개 이름이라 오타로 보면 안 된다.
   if (tok.length >= 3) {
     var anyBigram = false;
     for (var b = 0; b < v.bigrams.length; b++) if (idx.norm.indexOf(v.bigrams[b]) !== -1) { anyBigram = true; break; }
     if (anyBigram) {
+      var hangulTok = /[가-힣]/.test(tok);
       for (var j = 0; j < idx.words.length; j++) {
         var w = idx.words[j];
-        if (w.length >= tok.length && w.length <= tok.length + 4 && isSubsequence(tok, w)) return true;
+        if (w[0] !== tok[0]) continue;
+        if (w.length >= tok.length && w.length <= tok.length + (hangulTok ? 2 : 1) &&
+            isSubsequence(tok, w)) return true;
         if (Math.abs(w.length - tok.length) <= 2 &&
-            diceWithPrefilter(tok, v.bigrams, w) >= 0.55) return true;
+            diceWithPrefilter(tok, v.bigrams, w) >= 0.8) return true;
+        if (hangulTok && tok.length >= 4 && editDistance1(tok, w)) return true;
       }
       // 짧은 필드 전체와의 유사도 (예: 이름이 토큰과 살짝 다른 경우)
       for (var m = 0; m < idx.norms.length; m++) {
         var f = idx.norms[m];
-        if (f && f.length <= tok.length * 1.5 + 2 && dice(tok, f) >= 0.6) return true;
+        if (f && f[0] === tok[0] && f.length <= tok.length * 1.5 + 2 && dice(tok, f) >= 0.8) return true;
       }
     }
   }
@@ -4340,7 +4363,14 @@ NAME_ALIASES.forEach(function (pair) {
   });
 });
 function prepareQuery(query) {
-  return String(query || '').trim().toLowerCase().split(/[\s,]+/).filter(Boolean).map(function (tokRaw) {
+  var rawToks = String(query || '').trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+  /* 'cookie run'·'genshin impact'·'blue archive'처럼 붙이면 별칭이 되는
+     두 단어 시리즈명은 한 토큰으로 합친다 — 안 그러면 'run'·'impact'까지
+     따로 맞아야 해서 시리즈 캐릭터 대부분이 빠진다 (쿠키런 22명만 나오던 원인). */
+  if (rawToks.length > 1 && EXPAND_MAP[norm(rawToks.join(''))]) {
+    rawToks = [rawToks.join('')];
+  }
+  return rawToks.map(function (tokRaw) {
     var tok = norm(tokRaw);
     function variantOf(t, alias) {
       var v = { t: t, hang: null, rom: null, chars: [], bigrams: [], alias: !!alias };
@@ -4373,23 +4403,45 @@ function scoreTile(tile, query, prepared) {
   var name = norm(tile.name), keyword = norm(tile.keyword),
       series = norm(tile.series) + '|' + norm(deriveSeries(tile)),
       prompt = norm(tile.prompt), vars = null;
+  /* 이름 단어 단위 — 공백을 지운 이름에서 단어 경계를 넘어 생긴 부분 문자열
+     ('하쿠레이 무녀' 속 '레이무')이 진짜 이름 단어와 같은 점수를 받으면 안 된다. */
+  var nameWords = String(tile.name || '').toLowerCase()
+    .split(/[^0-9a-z가-힣]+/).filter(Boolean).map(norm);
   var score = 0;
   preps.forEach(function (p) {
     var best = 1;
     p.variants.forEach(function (v) {
       var s = 1;
-      if (name.indexOf(v.t) !== -1) s = 10;
+      if (name === v.t) s = 14;
+      else if (nameWords.indexOf(v.t) !== -1) s = 12;
+      else if (name.indexOf(v.t) === 0) s = 11;
+      else if (nameWords.some(function (w) { return w.indexOf(v.t) !== -1; })) s = 10;
+      else if (series.split('|').indexOf(v.t) !== -1) s = 9;
       else if (series.indexOf(v.t) !== -1) s = 8;
       else if (keyword.indexOf(v.t) !== -1) s = 6;
       else if (prompt.indexOf(v.t) !== -1) s = 4;
       else {
         if (vars === null) vars = norm(variantSearchText(tile));
         if (vars.indexOf(v.t) !== -1) s = 3;
+        /* 줄임말·오타로 이름에 닿은 경우 ('아나샤'→아나스타샤) — 점수 1로
+           동률이면 샤드 순서대로 밀려나므로 이름 퍼지 일치는 위로 올린다. */
+        else if (v.t.length >= 3 && nameWords.some(function (w) {
+          return w[0] === v.t[0] && w.length >= v.t.length && w.length <= v.t.length + 2 &&
+            isSubsequence(v.t, w);
+        })) s = 7;
       }
+      if (v.alias) s -= 2.5;   // 원래 검색어로 맞은 쪽이 별칭보다 위 ('아나스타샤' 검색 시 영어 이름 타일이 본가보다 위에 오지 않게)
       if (s > best) best = s;
     });
     score += best;
   });
+  /* 여러 단어 검색어가 프롬프트에 구(phrase) 그대로 있으면 가산
+     ('hakurei reimu' — 본가 타일이 토큰별 점수만으로 밀리지 않게). */
+  if (preps.length > 1) {
+    var phrase = preps.map(function (p) { return p.tok; }).join('');
+    if (prompt.indexOf(phrase) !== -1) score += 6;
+    if (name.indexOf(phrase) !== -1) score += 6;
+  }
   return score;
 }
 
@@ -5440,16 +5492,21 @@ function persistCharChange(change) {
       });
     });
     return seq.then(function () {
+      /* 검색 샤드 캐시(메모리·IndexedDB)도 새 값으로 맞춘다 — 안 그러면
+         추가한 캐릭터가 다음 방문 검색에 안 나오고, 지운 캐릭터가 남는다. */
+      var shardNo = charSearchShardOf(tile.id);
+      var shardArr = state._charSearchCache[shardNo];
+      if (shardArr) {
+        var at = -1;
+        for (var i = 0; i < shardArr.length; i++) if (shardArr[i].id === tile.id) { at = i; break; }
+        if (deleted) { if (at !== -1) shardArr.splice(at, 1); }
+        else if (at !== -1) shardArr[at] = charPseudo(tile.id, charSearchEntryOf(tile, newFolder));
+        else shardArr.push(charPseudo(tile.id, charSearchEntryOf(tile, newFolder)));
+      }
+      idbPut('charSearch:' + (idx.builtAt || '') + ':' + shardNo, null);
       if (!deleted) {
-        updates['vault/charSearch/' + charSearchShardOf(tile.id) + '/' + tile.id] =
+        updates['vault/charSearch/' + shardNo + '/' + tile.id] =
           charSearchEntryOf(tile, newFolder);
-        // 검색 캐시의 의사 타일도 새 값으로 맞춘다
-        var shardArr = state._charSearchCache[charSearchShardOf(tile.id)];
-        if (shardArr) {
-          for (var i = 0; i < shardArr.length; i++) {
-            if (shardArr[i].id === tile.id) shardArr[i] = charPseudo(tile.id, charSearchEntryOf(tile, newFolder));
-          }
-        }
       }
       if (indexChanged) updates['vault/charIndex'] = idx;
       // 최애 연결 동기화 (캐릭터 -> 최애)
