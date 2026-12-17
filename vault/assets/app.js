@@ -4091,6 +4091,134 @@ function setVarOpen(tile, open) {
 function varToggleLabel(tile, open) {
   return '바리에이션 ' + tileVariants(tile).length + '개 ' + (open ? '▾' : '▸');
 }
+/* ---------- 바리에이션 썸네일 미리 로딩 ----------
+   타일 이미지는 loading="lazy"라 바리에이션 선택으로 src만 바꾸면 브라우저가
+   로딩을 뒤로 미뤄 한참 뒤에야 뜨고, 상세 보기에서 같은 URL이 캐시에 들어간
+   뒤에야 보였다. 그래서 (1) 화면 근처 타일의 바리에이션 썸네일을 낮은
+   우선순위로 미리 받아두고, (2) 버튼에 닿으면 그 썸네일을 높은 우선순위로
+   당기고, (3) 선택하면 eager+high로 즉시 교체한다. 기본 썸네일이 없거나
+   깨져 이미지 요소 자체가 없는 타일도 선택 시 요소를 다시 만든다. */
+var _thumbPreloads = {};   // url -> Image (중복 요청 방지 + 캐시 유지)
+var _thumbQueue = [];      // 낮은 우선순위 대기열
+var _thumbActive = 0;
+function pumpThumbQueue() {
+  while (_thumbActive < 4 && _thumbQueue.length) {
+    var img = _thumbQueue.shift();
+    if (img.getAttribute('src')) continue;   // 이미 높은 우선순위로 시작됨
+    _thumbActive++;
+    var done = function () { _thumbActive--; pumpThumbQueue(); };
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
+    img.src = img._url;
+  }
+}
+function preloadThumbUrl(url, priority) {
+  if (!url) return null;
+  var ex = _thumbPreloads[url];
+  if (ex) {
+    if (priority === 'high' && !ex.getAttribute('src')) {
+      try { ex.fetchPriority = 'high'; } catch (e) {}
+      ex.src = url;
+    }
+    return ex;
+  }
+  var img = new Image();
+  img.decoding = 'async';
+  try { img.fetchPriority = priority || 'low'; } catch (e) {}
+  img._url = url;
+  _thumbPreloads[url] = img;
+  img.addEventListener('error', function () {
+    if (_thumbPreloads[url] === img) delete _thumbPreloads[url];   // 다음에 다시 시도
+  });
+  if (priority === 'high') img.src = url;
+  else { _thumbQueue.push(img); pumpThumbQueue(); }
+  return img;
+}
+/* 타일의 바리에이션 썸네일 전부 미리 받기 (기본 썸네일은 타일 이미지가 받는다). */
+function preloadVariantThumbs(tile) {
+  tileVariants(tile).forEach(function (v) {
+    if (v.thumb) preloadThumbUrl(cloudinaryUrl(v.thumb, 400), 'low');
+  });
+}
+/* 특정 바리에이션(-1=기본) 썸네일만 높은 우선순위로 당기기. */
+function preloadVariantThumb(tile, idx) {
+  var vs = tileVariants(tile);
+  var key = (idx >= 0 && vs[idx] && vs[idx].thumb) ? vs[idx].thumb : (tile.thumb || '');
+  if (key) preloadThumbUrl(cloudinaryUrl(key, 400), 'high');
+}
+var _varThumbObserver = null;
+/* 화면 근처에 온 타일만 바리에이션 썸네일을 미리 받는다 (전부 받으면 무겁다). */
+function observeVariantThumbs(wrap, tile) {
+  var has = tileVariants(tile).some(function (v) { return !!v.thumb; });
+  if (!has) return;
+  if (!('IntersectionObserver' in window)) { preloadVariantThumbs(tile); return; }
+  if (!_varThumbObserver) {
+    _varThumbObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        _varThumbObserver.unobserve(en.target);
+        if (en.target._varTile) preloadVariantThumbs(en.target._varTile);
+      });
+    }, { rootMargin: '400px' });
+  }
+  wrap._varTile = tile;
+  _varThumbObserver.observe(wrap);
+}
+/* 썸네일 없는 타일 본문 (tileHtml과 같은 모양). */
+function tileNoimgHtml(tile) {
+  var showPrompt = activePrompt(tile);
+  if (tile.tabId === 19) {
+    return '<span class="tile-media"><span class="tile-noimg">' +
+      (tile.grp ? '<span class="tile-grp">' + esc(tile.grp) + '</span>' : '') +
+      '<span class="tile-cho">' + esc((tile.grp || '').charAt(0) || firstChoseong(tile.name)) + '</span>' +
+      '<span class="tile-title">' + esc(tile.name) + '</span>' +
+      (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
+      '</span></span>';
+  }
+  return '<span class="tile-media"><span class="tile-noimg">' +
+    '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
+    '<span class="tile-title">' + esc(tile.name) + '</span>' +
+    (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
+    '</span></span>';
+}
+/* 타일 한 장의 썸네일을 현재 선택에 맞춘다. 미리 받은 이미지가 준비되면
+   교체하므로 빈 화면이 안 생기고, 이미지 요소가 없으면 새로 만든다. */
+function setTileThumb(wrap, tile) {
+  var body = wrap.querySelector('.tile-body');
+  if (!body || tile.imgData) return;
+  var dt = displayThumb(tile);
+  var url = dt ? cloudinaryUrl(dt, 400) : '';
+  if (!url) {
+    if (wrap.querySelector('.tile-thumb')) {
+      delete wrap.dataset.broken;
+      body.innerHTML = tileNoimgHtml(tile);
+    }
+    return;
+  }
+  var img = wrap.querySelector('.tile-thumb');
+  if (img && img.getAttribute('src') === url && !wrap.dataset.broken) return;
+  var apply = function () {
+    if (cloudinaryUrl(displayThumb(tile), 400) !== url) return;   // 그새 다른 선택
+    delete wrap.dataset.broken;
+    var cur = wrap.querySelector('.tile-thumb');
+    if (!cur) {
+      body.innerHTML = '<span class="tile-media"><img class="tile-thumb" alt="" loading="eager" decoding="async" onerror="tileThumbError(this)"></span>' +
+        '<span class="tile-name">' + esc(tile.name) + '</span>';
+      cur = wrap.querySelector('.tile-thumb');
+    }
+    cur.loading = 'eager';
+    try { cur.fetchPriority = 'high'; } catch (e) {}
+    if (cur.getAttribute('src') !== url) cur.src = url;
+  };
+  var pre = preloadThumbUrl(url, 'high');
+  if (pre.complete && pre.naturalWidth) apply();
+  else {
+    pre.addEventListener('load', apply);
+    pre.addEventListener('error', function () {
+      if (!wrap.querySelector('.tile-thumb')) apply();   // 깨진 URL이면 자리표시로
+    });
+  }
+}
 /* 타일과 상세 모달의 바리에이션 표시를 현재 선택에 맞춘다 (전체 다시 그리기 없이). */
 function syncVariantUI(tile) {
   var active = activeVariantIdx(tile);
@@ -4098,11 +4226,7 @@ function syncVariantUI(tile) {
     wrap.querySelectorAll('.tile-var').forEach(function (b) {
       b.classList.toggle('on', Number(b.dataset.vi) === active);
     });
-    var img = wrap.querySelector('.tile-thumb');
-    if (img && !tile.imgData) {
-      var dt = displayThumb(tile);
-      if (dt) img.src = cloudinaryUrl(dt, 400);
-    }
+    setTileThumb(wrap, tile);
     var p = wrap.querySelector('.tile-prompt');
     if (p) p.textContent = activePrompt(tile);
   });
@@ -4124,6 +4248,10 @@ function renderDetailVariants(tile) {
     return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
   }).join('');
   box.querySelectorAll('.tile-var').forEach(function (b) {
+    var warm = function () { preloadVariantThumb(tile, Number(b.dataset.vi)); };
+    b.addEventListener('pointerenter', warm);
+    b.addEventListener('pointerdown', warm);
+    b.addEventListener('focus', warm);
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       setActiveVariant(tile, Number(b.dataset.vi));
@@ -5586,6 +5714,9 @@ function tileThumbError(img) {
   var tileEl = img.closest('.tile');
   if (!tileEl || tileEl.dataset.broken) return;
   tileEl.dataset.broken = '1';
+  /* 깨진 URL은 미리 로딩 캐시에서도 빼서, 바리에이션을 다시 고르면 재시도한다.
+     (자리표시로 바뀐 뒤에도 setTileThumb이 이미지 요소를 다시 만든다) */
+  if (img.src && _thumbPreloads[img.src]) delete _thumbPreloads[img.src];
   var nameEl = tileEl.querySelector('.tile-name');
   var name = nameEl ? nameEl.textContent : '';
   var media = tileEl.querySelector('.tile-media');
@@ -5611,24 +5742,15 @@ function tileHtml(tile) {
   var key = displayThumb(tile);
   var body = '';
   if (imgData) {
-    body = '<span class="tile-media"><img class="tile-thumb" src="' + esc(imgData) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
+    body = '<span class="tile-media"><img class="tile-thumb" src="' + esc(imgData) + '" alt="" loading="lazy" decoding="async" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span>';
   } else if (key) {
-    body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" onerror="tileThumbError(this)"></span>' +
+    /* 이미 고른 바리에이션 썸네일은 lazy로 미루지 않는다 */
+    var eager = (active >= 0 && vs[active].thumb) ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"';
+    body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt=""' + eager + ' decoding="async" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span>';
-  } else if (tile.tabId === 19) {
-    body = '<span class="tile-media"><span class="tile-noimg">' +
-      (tile.grp ? '<span class="tile-grp">' + esc(tile.grp) + '</span>' : '') +
-      '<span class="tile-cho">' + esc((tile.grp || '').charAt(0) || firstChoseong(tile.name)) + '</span>' +
-      '<span class="tile-title">' + esc(tile.name) + '</span>' +
-      (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
-      '</span></span>';
   } else {
-    body = '<span class="tile-media"><span class="tile-noimg">' +
-      '<span class="tile-cho">' + esc(firstChoseong(tile.name)) + '</span>' +
-      '<span class="tile-title">' + esc(tile.name) + '</span>' +
-      (showPrompt ? '<span class="tile-prompt">' + esc(showPrompt) + '</span>' : '') +
-      '</span></span>';
+    body = tileNoimgHtml(tile);
   }
   // 하단 버튼 행: 보기 / 네거(UC 있을 때만) / 수정 / 삭제 — 탭 격자와 전체 검색 결과 동일
   // 미러 타일(트렁크)은 보기만 — 수정·삭제는 트렁크에서 한다
@@ -5706,6 +5828,7 @@ function wireTiles(gridEl, tilesOf) {
     var id = Number(wrap.dataset.tileId);
     var tile = tilesOf(tabId, id);
     if (!tile) return;
+    observeVariantThumbs(wrap, tile);
     var body = wrap.querySelector('.tile-body');
     if (body) body.addEventListener('click', function () {
       resolveCharTile(tile).then(function (full) {
@@ -5717,6 +5840,10 @@ function wireTiles(gridEl, tilesOf) {
     // 바리에이션 버튼 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다.
     // 누르면 그 색이 선택되고, 미리보기·복사 프롬프트가 그 색으로 바뀐다.
     wrap.querySelectorAll('.tile-var').forEach(function (b) {
+      var warm = function () { preloadVariantThumb(tile, Number(b.dataset.vi)); };
+      b.addEventListener('pointerenter', warm);
+      b.addEventListener('pointerdown', warm);
+      b.addEventListener('focus', warm);
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         setActiveVariant(tile, Number(b.dataset.vi));
@@ -5730,6 +5857,7 @@ function wireTiles(gridEl, tilesOf) {
       e.stopPropagation();
       var open = !isVarOpen(tile);
       setVarOpen(tile, open);
+      if (open) preloadVariantThumbs(tile);
       varToggle.textContent = varToggleLabel(tile, open);
       var more = wrap.querySelector('.tile-vars-more');
       if (more) more.classList.toggle('hidden', !open);
@@ -8647,8 +8775,11 @@ function setThumbInto(imgEl, wrapEl, tile) {
   var url = imgData || cloudinaryUrl(key, 800);
   imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
   imgEl.classList.remove('hidden');
+  imgEl.loading = 'eager';
+  try { imgEl.fetchPriority = 'high'; } catch (e) {}
   imgEl.src = url;
   var pre = new Image();
+  try { pre.fetchPriority = 'high'; } catch (e) {}
   pre.onload = function () {
     // 보이는 img가 아직 빈 상태면(이전 로딩 실패 등) src를 다시 걸어 재시도한다.
     if (!imgEl.naturalWidth) { imgEl.removeAttribute('src'); imgEl.src = url; }
@@ -8678,6 +8809,7 @@ function openDetail(tile) {
   $('detailUcLabel').classList.toggle('hidden', !hasUc);
   $('detailUc').value = tile.uc || '';
   setThumbInto($('detailThumb'), $('detailThumbWrap'), tile);
+  preloadVariantThumbs(tile);
   openModal('detailModal');
 }
 function openModal(id) { $(id).classList.remove('hidden'); }
