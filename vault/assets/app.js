@@ -3688,6 +3688,8 @@ var state = {
   shown: PAGE,
   globalShown: PAGE,
   globalResults: [],
+  globalFolded: {},    // 전체 검색 탭 그룹 접힘 (세션 전용) — tabId -> true
+  _globalFoldQuery: '',
   reorderMode: false,
   catEdit: false,      // 카테고리(그룹) 편집 모드 — 이름 변경·순서 변경
   editing: null,       // {tabId, id} 또는 {tabId, id:null} (추가)
@@ -4300,28 +4302,28 @@ function tokenMatchesIndex(v, idx) {
     if (idx.rom.indexOf(tok) !== -1) return true;
   }
   if (/[가-힣]/.test(tok) && v.rom && idx.rom.indexOf(v.rom) !== -1) return true;
+  /* 별칭 확장(동방→touhou 등)은 정확히 들어 있을 때만 맞힌다.
+     별칭까지 퍼지로 풀면 긴 바리에이션 텍스트에 글자가 순서대로 흩어져
+     있다는 이유만으로 연관 없는 타일이 걸린다 (동방 검색에 최애 타일이
+     나오던 원인). */
+  if (v.alias) return false;
   // 부분 문자열(subsequence) + 가벼운 오타 허용(단어 단위 바이그램 유사도)
-  // subsequence는 필드 경계를 넘지 않도록 필드별로 검사한다.
-  // 비싼 검사는 이어붙인 문자열에서의 값싼 필요조건으로 먼저 거른다.
+  // subsequence는 한 단어 안에서만, 그 단어가 토큰보다 많이 길지 않을 때만
+  // 본다 — 필드 전체(특히 바리에이션 합본)를 훑으면 아무 타일이나 걸린다.
   if (tok.length >= 3) {
-    var allChars = true;
-    for (var c = 0; c < v.chars.length; c++) if (idx.norm.indexOf(v.chars[c]) === -1) { allChars = false; break; }
-    if (allChars) {
-      for (var k = 0; k < idx.norms.length; k++) {
-        var f = idx.norms[k];
-        var first = f.indexOf(tok[0]);
-        if (first !== -1 && f.lastIndexOf(tok[tok.length - 1]) > first && isSubsequence(tok, f)) return true;
-      }
-    }
     var anyBigram = false;
     for (var b = 0; b < v.bigrams.length; b++) if (idx.norm.indexOf(v.bigrams[b]) !== -1) { anyBigram = true; break; }
     if (anyBigram) {
       for (var j = 0; j < idx.words.length; j++) {
-        if (diceWithPrefilter(tok, v.bigrams, idx.words[j]) >= 0.55) return true;
+        var w = idx.words[j];
+        if (w.length >= tok.length && w.length <= tok.length + 4 && isSubsequence(tok, w)) return true;
+        if (Math.abs(w.length - tok.length) <= 2 &&
+            diceWithPrefilter(tok, v.bigrams, w) >= 0.55) return true;
       }
       // 짧은 필드 전체와의 유사도 (예: 이름이 토큰과 살짝 다른 경우)
       for (var m = 0; m < idx.norms.length; m++) {
-        if (idx.norms[m].length <= 40 && dice(tok, idx.norms[m]) >= 0.6) return true;
+        var f = idx.norms[m];
+        if (f && f.length <= tok.length * 1.5 + 2 && dice(tok, f) >= 0.6) return true;
       }
     }
   }
@@ -4340,8 +4342,8 @@ NAME_ALIASES.forEach(function (pair) {
 function prepareQuery(query) {
   return String(query || '').trim().toLowerCase().split(/[\s,]+/).filter(Boolean).map(function (tokRaw) {
     var tok = norm(tokRaw);
-    function variantOf(t) {
-      var v = { t: t, hang: null, rom: null, chars: [], bigrams: [] };
+    function variantOf(t, alias) {
+      var v = { t: t, hang: null, rom: null, chars: [], bigrams: [], alias: !!alias };
       if (/^[a-z]+$/.test(t)) { v.hang = norm(qwertyToHangul(t)); if (v.hang === t) v.hang = null; }
       if (/[가-힣]/.test(t)) { v.rom = norm(romanize(t)); if (v.rom === t) v.rom = null; }
       var seen = {};
@@ -4350,7 +4352,7 @@ function prepareQuery(query) {
       return v;
     }
     var variants = [variantOf(tok)];
-    (EXPAND_MAP[tok] || []).forEach(function (e) { variants.push(variantOf(e)); });
+    (EXPAND_MAP[tok] || []).forEach(function (e) { variants.push(variantOf(e, true)); });
     return { tok: tok, variants: variants };
   });
 }
@@ -4365,17 +4367,28 @@ function tileMatches(tile, query) {
   if (!query) return true;
   return tileMatchesPrepared(tile, prepareQuery(query));
 }
-function scoreTile(tile, query) {
+function scoreTile(tile, query, prepared) {
   if (!query) return 1;
-  var tokens = String(query).trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+  var preps = prepared || prepareQuery(query);
+  var name = norm(tile.name), keyword = norm(tile.keyword),
+      series = norm(tile.series) + '|' + norm(deriveSeries(tile)),
+      prompt = norm(tile.prompt), vars = null;
   var score = 0;
-  tokens.forEach(function (tokRaw) {
-    var tok = norm(tokRaw);
-    if (norm(tile.name).indexOf(tok) !== -1) score += 10;
-    else if (norm(tile.keyword).indexOf(tok) !== -1) score += 6;
-    else if (norm(tile.prompt).indexOf(tok) !== -1) score += 4;
-    else if (norm(variantSearchText(tile)).indexOf(tok) !== -1) score += 4;
-    else score += 1;
+  preps.forEach(function (p) {
+    var best = 1;
+    p.variants.forEach(function (v) {
+      var s = 1;
+      if (name.indexOf(v.t) !== -1) s = 10;
+      else if (series.indexOf(v.t) !== -1) s = 8;
+      else if (keyword.indexOf(v.t) !== -1) s = 6;
+      else if (prompt.indexOf(v.t) !== -1) s = 4;
+      else {
+        if (vars === null) vars = norm(variantSearchText(tile));
+        if (vars.indexOf(v.t) !== -1) s = 3;
+      }
+      if (s > best) best = s;
+    });
+    score += best;
   });
   return score;
 }
@@ -5730,7 +5743,7 @@ function filteredTiles() {
   });
   if (q) {
     var scores = new Map();
-    out.forEach(function (t) { scores.set(t, scoreTile(t, q)); });
+    out.forEach(function (t) { scores.set(t, scoreTile(t, q, prepared)); });
     out.sort(function (a, b) { return scores.get(b) - scores.get(a); });
   }
   return out;
@@ -5797,12 +5810,19 @@ function tileHtml(tile) {
   // 로그인 전에는 수정·삭제 버튼을 아예 안 그린다 (편집은 Don만)
   // 즐겨찾기 별은 하단 툴바가 길어져서 왼쪽 위 오버레이로 둔다 (tile-fav)
   var canEdit = isSignedIn();
-  var adopted = (canEdit && !tile.mirror && tile.tabId !== 19) ? adoptLinkOf(tile) : null;
+  /* 채택은 하단 버튼이 아니라 즐겨찾기 별 반대쪽(오른쪽 위) 왕관 마크.
+     채택돼 있으면 황동으로 차고 그룹 첫 글자(최/단/장)가 붙는다. */
+  var adopted = (canEdit && !tile.mirror && tile.tabId !== 19) ? adoptMarkOf(tile) : null;
+  var adoptMark = (canEdit && !tile.mirror && tile.tabId !== 19)
+    ? '<button type="button" class="tile-adopt' + (adopted ? ' on' : '') + '"' +
+      ' title="' + (adopted ? '채택·' + esc(adopted.grp || '최애 탭') + ' (눌러서 그룹 변경·해제)' : '최애 탭에 채택') + '"' +
+      ' aria-label="' + (adopted ? '채택됨 ' + esc(adopted.grp || '') : '채택') + '">♛' +
+      (adopted && adopted.grp ? '<span class="tile-adopt-grp">' + esc(adopted.grp.charAt(0)) + '</span>' : '') +
+      '</button>'
+    : '';
   var foot = '<button type="button" class="tile-act" data-act="view">보기</button>' +
     (tile.mirror ? '' :
       (tile.uc && tile.uc.trim() ? '<button type="button" class="tile-act" data-act="neg">네거</button>' : '') +
-      (canEdit && tile.tabId !== 19 ? '<button type="button" class="tile-act adopt' + (adopted ? ' on' : '') + '" data-act="adopt" title="최애 탭에 채택">' +
-        (adopted ? '채택·' + esc(adopted.grp || '') : '채택') + '</button>' : '') +
       (canEdit ? '<button type="button" class="tile-act" data-act="edit">수정</button>' +
       '<button type="button" class="tile-act danger" data-act="del">삭제</button>' : ''));
   var favStar = isFav(tile.tabId, tile.id) ? '★' : '☆';
@@ -5832,6 +5852,7 @@ function tileHtml(tile) {
   return '<div class="tile" data-tile-id="' + tile.id + '" data-tab-id="' + (tile.tabId || '') + '">' +
     '<div class="tile-lid"></div>' +
     '<button type="button" class="tile-fav' + favOn + '" title="즐겨찾기">' + favStar + '</button>' +
+    adoptMark +
     (tile.mirror ? '<span class="tile-mirror-mark" title="트렁크 미러">TRUNK</span>' : '') +
     '<button type="button" class="tile-body">' + body + '</button>' +
     mirrorBadge +
@@ -5910,6 +5931,12 @@ function wireTiles(gridEl, tilesOf) {
     if (favBtn) favBtn.addEventListener('click', function (e) {
       e.stopPropagation();
       resolveCharTile(tile).then(function (full) { tile = full; toggleFav(full); });
+    });
+    // 오른쪽 위 채택 왕관 마크 — 즐겨찾기 별과 같은 오버레이 방식
+    var adoptBtn = wrap.querySelector('.tile-adopt');
+    if (adoptBtn) adoptBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      resolveCharTile(tile).then(function (full) { tile = full; openAdopt(full); });
     });
     wrap.querySelectorAll('.tile-act').forEach(function (b) {
       b.addEventListener('click', function (e) {
@@ -8722,11 +8749,11 @@ function runGlobalSearch() {
       var list = (state.tiles[tab.id] || []);
       if (tab.id === MIRROR_TAB_ID) list = list.concat(state.trunkTiles || []);
       list.forEach(function (t) {
-        if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q) });
+        if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q, prepared) });
       });
     });
     charResults.forEach(function (t) {
-      results.push({ tile: t, tab: charTab, score: scoreTile(t, q) });
+      results.push({ tile: t, tab: charTab, score: scoreTile(t, q, prepared) });
     });
     results.sort(function (a, b) { return b.score - a.score; });
     state.globalResults = results;
@@ -8762,7 +8789,10 @@ function renderGlobal() {
   $('globalTitle').textContent = '전체 검색: “' + q + '” — ' + state.globalResults.length + '개' +
     (state._globalProgress ? ' (' + state._globalProgress + ')' :
       (loadedCount < state.tabs.length - 1 ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : ''));
-  /* 검색 결과는 탭별로 묶어 보여준다 — 탭 순서대로, 탭 안에서는 점수순 유지 */
+  /* 검색 결과는 탭별로 묶어 보여준다 — 탭 순서대로, 탭 안에서는 점수순 유지.
+     그룹 머리를 누르면 접었다 폈다 할 수 있고, '더 보기'는 그룹마다
+     같은 개수씩 늘린다 (한 탭 결과가 많아도 다른 탭 그룹이 바로 보인다). */
+  if (state._globalFoldQuery !== q) { state.globalFolded = {}; state._globalFoldQuery = q; }
   var tabRank = {};
   (state.tabOrder || []).forEach(function (id, i) { tabRank[id] = i; });
   var grouped = state.globalResults.slice().sort(function (a, b) {
@@ -8770,28 +8800,41 @@ function renderGlobal() {
     var rb = tabRank[b.tab.id] != null ? tabRank[b.tab.id] : 9999;
     return ra !== rb ? ra - rb : b.score - a.score;
   });
-  var totals = {};
-  grouped.forEach(function (r) { totals[r.tab.id] = (totals[r.tab.id] || 0) + 1; });
-  var show = grouped.slice(0, state.globalShown);
-  var html = '', curTabId = null, shownInTab = 0;
-  show.forEach(function (r, i) {
-    if (r.tab.id !== curTabId) {
-      if (curTabId !== null) html += '</div></section>';
-      curTabId = r.tab.id;
-      shownInTab = show.filter(function (x) { return x.tab.id === curTabId; }).length;
-      html += '<section class="global-tab-group"><h3 class="global-tab-head">' + esc(r.tab.name) +
-        ' <span class="global-tab-count">' + totals[curTabId] + '개' +
-        (shownInTab < totals[curTabId] ? ' 중 ' + shownInTab + '개 표시' : '') + '</span></h3>' +
-        '<div class="tile-grid">';
+  var groups = [], byTab = {};
+  grouped.forEach(function (r) {
+    if (!byTab[r.tab.id]) { byTab[r.tab.id] = { tab: r.tab, items: [] }; groups.push(byTab[r.tab.id]); }
+    byTab[r.tab.id].items.push(r);
+  });
+  var html = '', show = [], remain = 0;
+  groups.forEach(function (g) {
+    var folded = !!state.globalFolded[g.tab.id];
+    var shownItems = g.items.slice(0, state.globalShown);
+    remain += g.items.length - shownItems.length;
+    html += '<section class="global-tab-group' + (folded ? ' folded' : '') + '" data-tab-id="' + g.tab.id + '">' +
+      '<h3 class="global-tab-head-wrap"><button type="button" class="global-tab-head" aria-expanded="' + (folded ? 'false' : 'true') + '">' +
+      '<span class="global-tab-arrow">' + (folded ? '▸' : '▾') + '</span> ' + esc(g.tab.name) +
+      ' <span class="global-tab-count">' + g.items.length + '개' +
+      (shownItems.length < g.items.length ? ' 중 ' + shownItems.length + '개 표시' : '') + '</span>' +
+      '</button></h3>';
+    if (!folded) {
+      html += '<div class="tile-grid">' + shownItems.map(function (r) { return tileHtml(r.tile); }).join('') + '</div>';
+      show = show.concat(shownItems);
     }
-    html += tileHtml(r.tile);
-    if (i === show.length - 1) html += '</div></section>';
+    html += '</section>';
   });
   $('globalGrid').innerHTML = html;
+  $('globalGrid').querySelectorAll('.global-tab-head').forEach(function (head) {
+    head.addEventListener('click', function () {
+      var section = head.closest('.global-tab-group');
+      var tabId = Number(section.dataset.tabId);
+      var folded = !state.globalFolded[tabId];
+      if (folded) state.globalFolded[tabId] = true; else delete state.globalFolded[tabId];
+      renderGlobal();
+    });
+  });
   var gById = {};
   show.forEach(function (r) { gById[r.tile.tabId + ':' + r.tile.id] = r.tile; });
   wireTiles($('globalGrid'), function (tabId, id) { return gById[tabId + ':' + id] || findTile(tabId, id); });
-  var remain = state.globalResults.length - state.globalShown;
   $('globalMoreBtn').style.display = remain > 0 ? '' : 'none';
   $('globalMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
 }
@@ -8850,6 +8893,17 @@ function adoptBtnLabel(tile) {
   var f = adoptLinkOf(tile);
   return f ? '채택·' + (f.grp || '') : '채택';
 }
+/* 타일 마크 표시용 — 최애 탭이 아직 안 받아졌어도 favId가 있으면 채택된
+   것으로 보인다 (그룹 글자는 최애 탭을 받은 뒤에야 붙는다). */
+function adoptMarkOf(tile) {
+  var f = adoptLinkOf(tile);
+  if (f) return f;
+  return tile.favId ? { grp: '' } : null;
+}
+function refreshAdoptDetail() {
+  var t = state.detailTile;
+  if (t) $('adoptDetailBtn').textContent = adoptBtnLabel(t);
+}
 function openAdopt(tile) {
   if (!requireAuth()) return;
   if (!tile || tile.mirror || tile.tabId === 19) return;
@@ -8887,7 +8941,7 @@ function applyAdopt(group) {
     favs19.splice(favs19.indexOf(cur), 1);
     delete tile.favId;
     persistAdoptSource(tile).then(function () { return persistToFirebase([19], []); }).then(function () {
-      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible(); refreshAdoptDetail();
       toast('채택을 해제했어요');
     });
     return;
@@ -8896,7 +8950,7 @@ function applyAdopt(group) {
     cur.grp = group;
     tile.favId = cur.id;
     persistAdoptSource(tile).then(function () { return saveTabTiles(19); }).then(function () {
-      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+      renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible(); refreshAdoptDetail();
       toast('「' + group + '」으로 옮겼어요');
     });
     return;
@@ -8915,7 +8969,7 @@ function applyAdopt(group) {
   tile.favId = newId;
   favs19.push(copy);
   persistAdoptSource(tile).then(function () { return saveTabTiles(19); }).then(function () {
-    renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible();
+    renderChips(); renderGrid(); renderTabs(); refreshGlobalIfVisible(); refreshAdoptDetail();
     toast('「' + group + '」에 채택했어요');
   });
 }

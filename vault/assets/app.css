@@ -241,7 +241,17 @@ html[data-theme="dark"] .btn-brass { color: #16130a; }
 main { max-width: 1440px; margin: 0 auto; padding: 0 16px; }
 .section-title { font-family: var(--font-display); font-size: 17px; padding: 0; font-weight: 400; }
 .global-tab-group { margin: 18px 0 6px; }
-.global-tab-head { font-family: var(--font-display); font-size: 15px; font-weight: 400; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--brass); }
+.global-tab-head-wrap { margin: 0 0 10px; }
+.global-tab-group.folded .global-tab-head-wrap { margin-bottom: 0; }
+/* 그룹 머리는 접기/펴기 버튼 — 줄 전체가 눌린다 */
+.global-tab-head {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: transparent; border: 0; border-bottom: 2px solid var(--brass);
+  color: var(--text); font-family: var(--font-display); font-size: 15px; font-weight: 400;
+  margin: 0; padding: 4px 2px 6px;
+}
+.global-tab-head:hover { color: var(--brass); }
+.global-tab-arrow { color: var(--brass); font-size: 13px; }
 .global-tab-count { color: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; font-size: 13px; }
 .tile-grid {
   display: grid; grid-template-columns: repeat(2, 1fr);
@@ -308,8 +318,20 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .tile-act:last-child { border-right: 0; }
 .tile-act:hover { color: var(--brass); }
 .tile-act.danger { color: var(--danger); }
-.tile-act.adopt { color: var(--brass); font-weight: 700; }
-.tile-act.adopt.on { background: var(--brass); color: #16130a; }
+/* 채택 왕관 마크 — 즐겨찾기 별(왼쪽 위) 반대쪽 오른쪽 위 오버레이.
+   안 채택: 반투명 검은 원에 흰 왕관 / 채택: 황동으로 차고 그룹 첫 글자 */
+.tile-adopt {
+  position: absolute; top: 6px; right: 6px; z-index: 3;
+  min-width: 28px; height: 28px; border-radius: 999px; padding: 0 5px;
+  background: rgba(0,0,0,0.55); color: #fff;
+  border: 1px solid rgba(255,255,255,0.35);
+  font-size: 14px; line-height: 1; cursor: pointer; font-family: inherit;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+}
+.tile-adopt:hover { border-color: var(--brass); color: var(--brass); }
+.tile-adopt.on { background: var(--brass); border-color: var(--brass); color: #16130a; }
+.tile-adopt.on:hover { color: #16130a; }
+.tile-adopt-grp { font-size: 11px; font-weight: 700; }
 /* 채택 모달 */
 .adopt-card { max-width: 400px; }
 .adopt-name { font-family: var(--font-display); font-size: 20px; margin: 0 0 4px; }
@@ -317,7 +339,7 @@ html[data-tilesize="large"] .tile-name { font-size: 20px; }
 .adopt-group { width: 100%; padding: 14px 4px; font-size: 16px; }
 .adopt-group.on { outline: 2px solid var(--brass); outline-offset: 2px; font-weight: 700; }
 .copy-badge {
-  position: absolute; top: 14px; right: 10px; z-index: 4;
+  position: absolute; top: 40px; right: 6px; z-index: 4;
   background: var(--hazard); color: #000; font-size: 11px; font-weight: 700;
   padding: 2px 8px; border-radius: 999px; pointer-events: none;
 }
