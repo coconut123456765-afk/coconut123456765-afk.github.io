@@ -3703,7 +3703,18 @@ var state = {
   trunkLoaded: false,  // 미러 파일 로드 완료 여부
   mirrorSource: 'none', // 미러 출처: live(직접 받음) · cache(저장본) · stale(오래된 저장본) · none(없음)
   mirrorCacheAt: 0,     // 저장본을 받은 시각 (ms)
-  mirrorRefreshing: false // 미러 새로 받는 중인지
+  mirrorRefreshing: false, // 미러 새로 받는 중인지
+  charIndex: null,     // 캐릭터 시리즈 인덱스 (폴더 목록·개수만, 타일 본문 없음)
+  _charIndexLoading: null,
+  _charLegacy: false,  // charIndex가 없을 때만 옛 18a/18b 전체 로드로 폴백
+  _charPartCache: {},  // 시리즈 파트 키 -> 타일 배열 (열어본 폴더만)
+  _charPartLoading: {},
+  _charFolderLoading: null,
+  _charSearchCache: {}, // 검색 샤드 번호 -> 의사 타일 배열
+  _charSearchSeq: 0,
+  _charSearchQuery: '',
+  _charSearchProgress: '',
+  _charAll: null       // 전체보기: {nextShard, entries}
 };
 
 var $ = function (id) { return document.getElementById(id); };
@@ -4243,26 +4254,41 @@ function scoreTile(tile, query) {
 
 /* ---------- 시리즈 파생 ---------- */
 function normSeriesKey(s) { return String(s || '').toLowerCase().replace(/[\s_\-:'’!]+/g, ''); }
+/* 시리즈 표는 수천 개라 타일마다 전체를 훑으면 브라우저가 멈춘다 (캐릭터 12만 명).
+   정확 일치는 미리 만든 표로, 접두사 검사는 정규화된 별칭 목록으로, 결과는 캐시한다.
+   판정 순서·결과는 기존 전체 스캔과 동일하다 (먼저 나온 항목이 이긴다). */
+var _seriesExact = null;
+var _seriesPrefix = null;
+var _seriesMatchCache = {};
+function seriesTables() {
+  if (_seriesExact) return;
+  _seriesExact = {};
+  _seriesPrefix = [];
+  SERIES.forEach(function (s) {
+    var koKey = normSeriesKey(s.ko);
+    if (koKey && !_seriesExact[koKey]) _seriesExact[koKey] = s.ko;
+    (s.aliases || []).forEach(function (al) {
+      var a = normSeriesKey(al);
+      if (!a) return;
+      if (!_seriesExact[a]) _seriesExact[a] = s.ko;
+      if (a.length >= 3) _seriesPrefix.push([a, s.ko]);
+    });
+  });
+}
 function matchSeriesKey(raw) {
   var n = normSeriesKey(raw);
   if (!n || NON_SERIES[n]) return null;
-  var i, j, s, a;
-  /* 정확히 일치하는 별칭을 먼저 찾는다 (접두사 오인 방지) */
-  for (i = 0; i < SERIES.length; i++) {
-    s = SERIES[i];
-    if (normSeriesKey(s.ko) === n) return s.ko;
-    for (j = 0; j < s.aliases.length; j++) {
-      if (normSeriesKey(s.aliases[j]) === n) return s.ko;
+  if (Object.prototype.hasOwnProperty.call(_seriesMatchCache, n)) return _seriesMatchCache[n];
+  seriesTables();
+  var result = _seriesExact[n] || null;
+  if (!result) {
+    for (var i = 0; i < _seriesPrefix.length; i++) {
+      var a = _seriesPrefix[i][0];
+      if (n.indexOf(a) === 0 || a.indexOf(n) === 0) { result = _seriesPrefix[i][1]; break; }
     }
   }
-  for (i = 0; i < SERIES.length; i++) {
-    s = SERIES[i];
-    for (j = 0; j < s.aliases.length; j++) {
-      a = normSeriesKey(s.aliases[j]);
-      if (a.length >= 3 && (n.indexOf(a) === 0 || a.indexOf(n) === 0)) return s.ko;
-    }
-  }
-  return null;
+  _seriesMatchCache[n] = result;
+  return result;
 }
 /* 시리즈 파생.
    실데이터 기준: series 필드가 이미 정식 라벨(한글 표기)이며, PLAN 기준값과 정확히 일치한다.
@@ -4451,28 +4477,50 @@ function fbTilesArray(val) {
 function buildTabsMeta() {
   var tabs = state.tabOrder.map(function (id) { return tabById(id); }).filter(Boolean)
     .map(function (t) {
-      var entry = { id: t.id, name: t.name, tileCount: (state.tiles[t.id] || []).length || t.tileCount };
+      var cnt;
+      if (t.id === 18) cnt = state.charIndex ? state.charIndex.total : (t.tileCount || 0);
+      else if (state.loadedTabs[t.id]) cnt = (state.tiles[t.id] || []).length;
+      else cnt = t.tileCount || 0;
+      var entry = { id: t.id, name: t.name, tileCount: cnt };
       if (t.more) entry.more = true;
       if (Array.isArray(t.groupOrder) && t.groupOrder.length) entry.groupOrder = t.groupOrder;
       return entry;
     });
   return { dataVersion: state.dataVersion + 1, tabs: tabs };
 }
-/* 한 탭의 타일 배열을 updates 객체에 넣는다. 18번 탭은 18a/18b 두 청크로 나눈다. */
+/* 빈 필드는 저장하지 않는다 (타일 수만 개면 빈 문자열도 용량이 된다). */
+function stripTile(t) {
+  var o = {};
+  Object.keys(t || {}).forEach(function (k) {
+    if (k.charAt(0) === '_') return;
+    var v = t[k];
+    if (v === '' || v === 0 || v === null || v === undefined) return;
+    if (k === 'variants' && Array.isArray(v)) {
+      o[k] = v.map(function (x) {
+        var y = {};
+        Object.keys(x || {}).forEach(function (kk) { if (x[kk] !== '' && x[kk] != null) y[kk] = x[kk]; });
+        return y;
+      });
+      return;
+    }
+    o[k] = v;
+  });
+  return o;
+}
+/* 한 탭의 타일 배열을 updates 객체에 넣는다.
+   캐릭터 탭(18)은 시리즈 샤드(vault/charSeries)로만 쓴다 — 옛 18a/18b는
+   백업으로 남겨두고 다시 쓰지 않는다 (한 번에 25MB를 올리던 원인). */
 function fbTileWrites(tabId, updates) {
-  var arr = state.tiles[tabId] || [];
-  if (TILE_CHUNKS[tabId]) {
-    var half = Math.ceil(arr.length / 2);
-    updates['vault/tiles/18a'] = arr.slice(0, half);
-    updates['vault/tiles/18b'] = arr.slice(half);
-  } else {
-    updates['vault/tiles/' + tabId] = arr;
-  }
+  if (tabId === 18) return;
+  updates['vault/tiles/' + tabId] = (state.tiles[tabId] || []).map(stripTile);
 }
 function fbTileRemovals(tabId, updates) {
-  if (TILE_CHUNKS[tabId]) {
+  if (tabId === 18) {
     updates['vault/tiles/18a'] = null;
     updates['vault/tiles/18b'] = null;
+    updates['vault/charIndex'] = null;
+    updates['vault/charSeries'] = null;
+    updates['vault/charSearch'] = null;
   } else {
     updates['vault/tiles/' + tabId] = null;
   }
@@ -4484,15 +4532,16 @@ function fbTileRemovals(tabId, updates) {
    쓰기는 직렬화한다 — 빠른 연속 편집에도 dataVersion이 꼬이지 않는다.
    실패하면 2초 뒤 한 번 다시 시도하고, 그래도 안 되면 알린다. */
 var _persistChain = Promise.resolve();
-function persistToFirebase(changedTabIds, removedTabIds) {
-  var task = function () { return persistOnce(changedTabIds, removedTabIds); };
+function persistToFirebase(changedTabIds, removedTabIds, extraUpdates) {
+  var task = function () { return persistOnce(changedTabIds, removedTabIds, extraUpdates); };
   var p = _persistChain.then(task, task);
   _persistChain = p.catch(function () {});
   return p;
 }
-function persistOnce(changedTabIds, removedTabIds) {
+function persistOnce(changedTabIds, removedTabIds, extraUpdates) {
   var meta = buildTabsMeta();
   var updates = { 'vault/tabs': meta };
+  if (extraUpdates) Object.keys(extraUpdates).forEach(function (k) { updates[k] = extraUpdates[k]; });
   (changedTabIds || []).forEach(function (tabId) { fbTileWrites(tabId, updates); });
   (removedTabIds || []).forEach(function (tabId) { fbTileRemovals(tabId, updates); });
   function attempt() { return fbRef().update(updates); }
@@ -4509,16 +4558,20 @@ function persistOnce(changedTabIds, removedTabIds) {
     throw err;
   });
 }
-/* 타일 내용 변경 시 호출: 해당 탭 타일 + tabs 메타를 바로 RTDB에 쓴다. */
-function saveTabTiles(tabId) {
+/* 타일 내용 변경 시 호출: 해당 탭 타일 + tabs 메타를 바로 RTDB에 쓴다.
+   캐릭터 탭은 바뀐 시리즈 파트 하나만, 최애 탭은 저장 뒤 연결 캐릭터만 동기화한다. */
+function saveTabTiles(tabId, charChange) {
   globalCache.clear();
-  var extra = syncLinkedTiles(tabId);
-  return persistToFirebase([tabId].concat(extra), []);
+  if (tabId === 18) return persistCharChange(charChange);
+  if (tabId === 19) {
+    return persistToFirebase([19], []).then(function () { return syncFavToChar(); });
+  }
+  return persistToFirebase([tabId], []);
 }
 /* 최애 탭(19)과 캐릭터 탭(18) 연결 타일 동기화.
    linkId(최애->캐릭터)/favId(캐릭터->최애)가 있으면 썸네일·바리에이션·프롬을 양쪽에 맞춘다. */
 function syncLinkedTiles(tabId) {
-  if (tabId !== 18 && tabId !== 19) return [];
+  if (tabId !== 18) return []; // 19->18은 syncFavToChar가 샤드 단위로 처리
   var src = (state.tiles[tabId] || []);
   var dstTab = tabId === 19 ? 18 : 19;
   var dst = (state.tiles[dstTab] || []);
@@ -4846,7 +4899,468 @@ function onRemoteTilesChanged(tabId) {
   updateTabInfo();
   refreshGlobalIfVisible();
 }
+/* ---------- 캐릭터 탭 지연 로딩 ----------
+   캐릭터 126,886명을 한 번에 받으면 약 25MB라 브라우저가 죽는다.
+   그래서 나눠 둔다:
+   - vault/charIndex: 시리즈 폴더 목록·개수만 (약 423KB). 캐릭터 탭에 들어올 때 한 번.
+   - vault/charSeries/<키>[_파트]: 시리즈별 타일 본문 (파트당 1,000명).
+     폴더를 눌렀을 때 그 시리즈만, 파트가 여럿이면 순서대로 받아 먼저 받은 것부터 보여준다.
+   - vault/charSearch/<0..63>/<id>: [이름, 폴더번호, 프롬 첫 줄, 썸네일, 파트]
+     검색할 때만 샤드를 순서대로 받아 결과가 차는 대로 보여준다 (샤드당 약 117KB).
+     받은 샤드는 IndexedDB에 보관해 다음 방문 검색은 다시 받지 않는다.
+   옛 vault/tiles/18a·18b는 백업으로 남겨두고 읽지도 쓰지도 않는다.
+   charIndex가 없으면(마이그레이션 전) 옛 방식으로 폴백한다. */
+function charEntry(name) {
+  if (!state.charIndex) return null;
+  var folders = state.charIndex.folders || [];
+  for (var i = 0; i < folders.length; i++) if (folders[i][0] === name) return folders[i];
+  return null;
+}
+function charEntryIndex(name) {
+  if (!state.charIndex) return -1;
+  var folders = state.charIndex.folders || [];
+  for (var i = 0; i < folders.length; i++) if (folders[i][0] === name) return i;
+  return -1;
+}
+function charPartKey(entry, part) {
+  return entry[3] > 1 ? entry[2] + '_' + part : entry[2];
+}
+function loadCharIndex() {
+  if (state.charIndex) return Promise.resolve(state.charIndex);
+  if (state._charIndexLoading) return state._charIndexLoading;
+  state._charIndexLoading = fbRef('vault/charIndex').once('value').then(function (snap) {
+    var val = snap.val();
+    if (!val || !Array.isArray(val.folders)) {
+      state._charLegacy = true;
+      return loadLegacyCharTiles().then(function () { return null; });
+    }
+    state.charIndex = val;
+    state.loadedTabs[18] = true;
+    if (!state.tiles[18]) state.tiles[18] = [];
+    updateHeaderCounts(); updateTabInfo(); renderTabs();
+    return val;
+  }).catch(function () {
+    state._charLegacy = true;
+    return loadLegacyCharTiles().then(function () { return null; });
+  });
+  return state._charIndexLoading;
+}
+function loadLegacyCharTiles() {
+  if (state.loadedTabs[18]) return Promise.resolve(state.tiles[18] || []);
+  return Promise.all(['18a', '18b'].map(function (k) {
+    return fbRef('vault/tiles/' + k).once('value').then(function (snap) { return fbTilesArray(snap.val()); });
+  })).then(function (parts) {
+    state.tiles[18] = parts[0].concat(parts[1]);
+    state.loadedTabs[18] = true;
+    return state.tiles[18];
+  });
+}
+function loadCharPart(entry, part) {
+  var key = charPartKey(entry, part);
+  if (state._charPartCache[key]) return Promise.resolve(state._charPartCache[key]);
+  if (state._charPartLoading[key]) return state._charPartLoading[key];
+  state._charPartLoading[key] = fbRef('vault/charSeries/' + key).once('value').then(function (snap) {
+    var arr = fbTilesArray(snap.val());
+    arr.forEach(function (t) { t.tabId = 18; t._charFolder = entry[0]; t._charPart = part; });
+    state._charPartCache[key] = arr;
+    delete state._charPartLoading[key];
+    // 캐시가 무한히 크지 않게 오래된 파트부터 버린다 (지금 보는 폴더는 유지)
+    var keys = Object.keys(state._charPartCache);
+    if (keys.length > 40) {
+      var keep = {};
+      var cur = state.charFolder && charEntry(state.charFolder);
+      if (cur) for (var p = 0; p < cur[3]; p++) keep[charPartKey(cur, p)] = 1;
+      for (var i = 0; i < keys.length && Object.keys(state._charPartCache).length > 40; i++) {
+        if (!keep[keys[i]]) delete state._charPartCache[keys[i]];
+      }
+    }
+    return arr;
+  });
+  return state._charPartLoading[key];
+}
+/* 시리즈 폴더 하나를 연다. 파트가 여럿이면 순서대로 받아 먼저 받은 것부터 보여준다. */
+function loadCharFolder(name) {
+  return loadCharIndex().then(function () {
+    if (state._charLegacy) return state.tiles[18] || [];
+    var entry = charEntry(name);
+    if (!entry) { state.tiles[18] = []; return []; }
+    if (state._charFolderLoading === name) return state.tiles[18] || [];
+    state._charFolderLoading = name;
+    var acc = [];
+    var chain = Promise.resolve();
+    var parts = entry[3] || 1;
+    for (var p = 0; p < parts; p++) {
+      (function (part) {
+        chain = chain.then(function () {
+          return loadCharPart(entry, part).then(function (arr) {
+            acc = acc.concat(arr);
+            if (state.activeTabId === 18 && state.charFolder === name && !state.query.trim()) {
+              state.tiles[18] = acc;
+              state._charTilesFolder = name;
+              renderChips(); renderGrid();
+            }
+          });
+        });
+      })(p);
+    }
+    return chain.then(function () {
+      if (state._charFolderLoading === name) state._charFolderLoading = null;
+      if (state.activeTabId === 18 && state.charFolder === name && !state.query.trim()) {
+        state.tiles[18] = acc;
+        state._charTilesFolder = name;
+        renderChips(); renderGrid(); updateTabInfo();
+      }
+      return acc;
+    });
+  });
+}
+function openCharFolder(name) {
+  if (state.charFolder !== name) { state.tiles[18] = []; state._charTilesFolder = null; }
+  state.charFolder = name;
+  state.shown = PAGE;
+  state._charAll = null;
+  renderChips(); renderGrid();
+  if (name && name !== '__all__') loadCharFolder(name);
+  if (name === '__all__') loadCharAllNext();
+}
+/* 검색 인덱스의 의사 타일 — 이름·프롬 첫 줄만 있다. 본문(바리에이션·설명)은
+   클릭할 때 해당 시리즈 파트에서 진짜 타일을 가져와 바꾼다. */
+function charPseudo(id, e) {
+  var folders = (state.charIndex && state.charIndex.folders) || [];
+  var entry = folders[e[1]] || [];
+  return {
+    id: Number(id), tabId: 18, name: e[0] || '', prompt: e[2] || '',
+    series: entry[0] || '', grp: '캐릭터', thumb: e[3] || '',
+    _pseudo: true, _charFolder: entry[0] || '', _charPart: e[4] || 0
+  };
+}
+function idbGet(key) {
+  return mirrorDb().then(function (db) {
+    return new Promise(function (resolve) {
+      var req = db.transaction('kv', 'readonly').objectStore('kv').get(key);
+      req.onsuccess = function () { resolve(req.result || null); };
+      req.onerror = function () { resolve(null); };
+    });
+  }).catch(function () { return null; });
+}
+function idbPut(key, val) {
+  return mirrorDb().then(function (db) {
+    return new Promise(function (resolve) {
+      var tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(val, key);
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { resolve(false); };
+    });
+  }).catch(function () { return false; });
+}
+function loadCharSearchShard(i) {
+  if (state._charSearchCache[i]) return Promise.resolve(state._charSearchCache[i]);
+  var cacheKey = 'charSearch:' + (state.charIndex && state.charIndex.builtAt || '') + ':' + i;
+  return idbGet(cacheKey).then(function (cached) {
+    if (cached && typeof cached === 'object') return cached;
+    return fbRef('vault/charSearch/' + i).once('value').then(function (snap) {
+      var val = snap.val() || {};
+      idbPut(cacheKey, val);
+      return val;
+    });
+  }).then(function (obj) {
+    var arr = Object.keys(obj).map(function (id) { return charPseudo(id, obj[id]); });
+    state._charSearchCache[i] = arr;
+    return arr;
+  });
+}
+/* 캐릭터 전체에서 검색 — 샤드를 순서대로 받으며 맞는 것만 모은다.
+   onProgress(results, doneShards, totalShards)로 중간 결과를 흘려보낸다. */
+function collectCharMatches(q, seq, onProgress) {
+  return loadCharIndex().then(function () {
+    if (state._charLegacy) {
+      var prepared0 = prepareQuery(q);
+      var all = (state.tiles[18] || []).filter(function (t) { return tileMatchesPrepared(t, prepared0); });
+      if (onProgress) onProgress(all, 1, 1);
+      return all;
+    }
+    var total = (state.charIndex && state.charIndex.searchShards) || 64;
+    var prepared = prepareQuery(q);
+    var results = [];
+    var chain = Promise.resolve();
+    for (var i = 0; i < total; i++) {
+      (function (shard) {
+        chain = chain.then(function () {
+          if (seq !== state._charSearchSeq) return;
+          return loadCharSearchShard(shard).then(function (arr) {
+            if (seq !== state._charSearchSeq) return;
+            arr.forEach(function (t) { if (tileMatchesPrepared(t, prepared)) results.push(t); });
+            if (onProgress) onProgress(results.slice(), shard + 1, total);
+            if (shard % 4 === 3) return new Promise(function (r) { setTimeout(r, 0); });
+          });
+        });
+      })(i);
+    }
+    return chain.then(function () { return results; });
+  });
+}
+/* 캐릭터 탭 안 검색 시작 (renderGrid가 부른다). */
+function runCharTabSearch(q) {
+  var seq = ++state._charSearchSeq;
+  state._charSearchQuery = q;
+  state._charSearchProgress = '검색 인덱스 받는 중…';
+  state.tiles[18] = [];
+  state._charTilesFolder = '__search__';
+  collectCharMatches(q, seq, function (results, done, total) {
+    if (seq !== state._charSearchSeq) return;
+    state.tiles[18] = results;
+    state._charSearchProgress = done < total ? ('검색 중… ' + done + '/' + total) : '';
+    if (state.activeTabId === 18 && state.query.trim() === q) renderGrid();
+  });
+}
+/* 전체보기 — 검색 샤드를 한 덩어리씩 이어 붙인다 (전체를 한 번에 받지 않음). */
+function loadCharAllNext() {
+  return loadCharIndex().then(function () {
+    if (state._charLegacy) return state.tiles[18] || [];
+    if (!state._charAll) state._charAll = { nextShard: 0, entries: [], loading: false };
+    var all = state._charAll;
+    var total = (state.charIndex && state.charIndex.searchShards) || 64;
+    if (all.loading || all.nextShard >= total) return all.entries;
+    all.loading = true;
+    return loadCharSearchShard(all.nextShard).then(function (arr) {
+      all.nextShard++;
+      all.loading = false;
+      var sorted = arr.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko'); });
+      all.entries = all.entries.concat(sorted);
+      if (state.activeTabId === 18 && state.charFolder === '__all__' && !state.query.trim()) {
+        state.tiles[18] = all.entries;
+        state._charTilesFolder = '__all__';
+        renderGrid();
+      }
+      return all.entries;
+    });
+  });
+}
+/* 의사 타일을 진짜 타일로 바꾼다 (해당 시리즈 파트만 받는다). */
+function resolveCharTile(tile) {
+  if (!tile || !tile._pseudo) return Promise.resolve(tile);
+  return loadCharIndex().then(function () {
+    var entry = charEntry(tile._charFolder);
+    if (!entry) return tile;
+    var parts = entry[3] || 1;
+    var order = [tile._charPart || 0];
+    for (var p = 0; p < parts; p++) if (p !== order[0]) order.push(p);
+    var chain = Promise.resolve(null);
+    order.forEach(function (part) {
+      chain = chain.then(function (found) {
+        if (found) return found;
+        return loadCharPart(entry, part).then(function (arr) {
+          for (var i = 0; i < arr.length; i++) if (arr[i].id === tile.id) return arr[i];
+          return null;
+        });
+      });
+    });
+    return chain.then(function (full) {
+      if (!full) return tile;
+      var list = state.tiles[18] || [];
+      for (var i = 0; i < list.length; i++) if (list[i].id === tile.id && list[i]._pseudo) list[i] = full;
+      state.globalResults.forEach(function (r) { if (r.tile && r.tile.id === tile.id && r.tile._pseudo) r.tile = full; });
+      return full;
+    });
+  });
+}
+function charSearchEntryOf(tile, folderName) {
+  return [tile.name || '', charEntryIndex(folderName),
+    String(tile.prompt || '').split('\n')[0], displayThumb(tile) || '', tile._charPart || 0];
+}
+function charSearchShardOf(id) {
+  var total = (state.charIndex && state.charIndex.searchShards) || 64;
+  return ((id % total) + total) % total;
+}
+/* 캐릭터 타일 한 장의 변경(추가·수정·삭제·시리즈 이동)을 샤드 단위로 저장한다. */
+function persistCharChange(change) {
+  if (!change || !change.tile) return persistToFirebase([], []);
+  var tile = change.tile;
+  return loadCharIndex().then(function () {
+    if (state._charLegacy) {
+      // 폴백: 옛 방식 그대로 (인덱스가 없을 때만)
+      var half = Math.ceil((state.tiles[18] || []).length / 2);
+      var legacy = {};
+      legacy['vault/tiles/18a'] = (state.tiles[18] || []).slice(0, half).map(stripTile);
+      legacy['vault/tiles/18b'] = (state.tiles[18] || []).slice(half).map(stripTile);
+      return persistToFirebase([], [], legacy);
+    }
+    var idx = state.charIndex;
+    var prevFolder = change.prevFolder || null;
+    var deleted = !!change.deleted;
+    var isNew = !!change.isNew;
+    var newFolder = deleted ? null : folderSeriesOf(tile);
+    var updates = {};
+    var indexChanged = false;
+    var jobs = [];
+    function writePart(entry, part) {
+      var key = charPartKey(entry, part);
+      var arr = state._charPartCache[key] || [];
+      updates['vault/charSeries/' + key] = arr.map(stripTile);
+    }
+    function removeFromPrev() {
+      var entry = charEntry(prevFolder);
+      if (!entry) return Promise.resolve();
+      var parts = entry[3] || 1;
+      var chain = Promise.resolve(false);
+      for (var p = 0; p < parts; p++) {
+        (function (part) {
+          chain = chain.then(function (done) {
+            if (done) return true;
+            return loadCharPart(entry, part).then(function (arr) {
+              var at = -1;
+              for (var i = 0; i < arr.length; i++) if (arr[i].id === tile.id) { at = i; break; }
+              if (at === -1) return false;
+              arr.splice(at, 1);
+              writePart(entry, part);
+              return true;
+            });
+          });
+        })(p);
+      }
+      return chain.then(function () {
+        entry[1] = Math.max(0, entry[1] - 1);
+        indexChanged = true;
+      });
+    }
+    function addToTarget() {
+      var entry = charEntry(newFolder);
+      if (!entry) {
+        entry = [newFolder, 0, 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), 1];
+        idx.folders.push(entry);
+        indexChanged = true;
+      }
+      var part = (entry[3] || 1) - 1;
+      return loadCharPart(entry, part).then(function (arr) {
+        if (arr.length >= (idx.partSize || 1000)) {
+          entry[3] = (entry[3] || 1) + 1;
+          part = entry[3] - 1;
+          state._charPartCache[charPartKey(entry, part)] = [];
+          arr = state._charPartCache[charPartKey(entry, part)];
+          indexChanged = true;
+        }
+        tile._charFolder = newFolder;
+        tile._charPart = part;
+        arr.push(tile);
+        writePart(entry, part);
+        entry[1]++;
+        indexChanged = true;
+      });
+    }
+    if (deleted || (prevFolder && prevFolder !== newFolder)) jobs.push(removeFromPrev());
+    var seq = Promise.all(jobs).then(function () {
+      if (deleted) {
+        idx.total = Math.max(0, idx.total - 1);
+        indexChanged = true;
+        updates['vault/charSearch/' + charSearchShardOf(tile.id) + '/' + tile.id] = null;
+        return null;
+      }
+      if (isNew || (prevFolder && prevFolder !== newFolder)) {
+        if (isNew) {
+          idx.total++;
+          if (tile.id > (idx.maxId || 0)) idx.maxId = tile.id;
+          indexChanged = true;
+        }
+        return addToTarget();
+      }
+      // 같은 시리즈 안 수정 — 그 파트만 다시 쓴다
+      var entry = charEntry(newFolder);
+      if (!entry) return addToTarget();
+      var part = tile._charPart || 0;
+      return loadCharPart(entry, part).then(function (arr) {
+        var found = false;
+        for (var i = 0; i < arr.length; i++) if (arr[i].id === tile.id) { arr[i] = tile; found = true; break; }
+        if (!found) { arr.push(tile); entry[1]++; indexChanged = true; }
+        writePart(entry, part);
+      });
+    });
+    return seq.then(function () {
+      if (!deleted) {
+        updates['vault/charSearch/' + charSearchShardOf(tile.id) + '/' + tile.id] =
+          charSearchEntryOf(tile, newFolder);
+        // 검색 캐시의 의사 타일도 새 값으로 맞춘다
+        var shardArr = state._charSearchCache[charSearchShardOf(tile.id)];
+        if (shardArr) {
+          for (var i = 0; i < shardArr.length; i++) {
+            if (shardArr[i].id === tile.id) shardArr[i] = charPseudo(tile.id, charSearchEntryOf(tile, newFolder));
+          }
+        }
+      }
+      if (indexChanged) updates['vault/charIndex'] = idx;
+      // 최애 연결 동기화 (캐릭터 -> 최애)
+      var favJob = Promise.resolve();
+      if (tile.favId) {
+        favJob = loadTabTiles(19).then(function () {
+          var favs19 = state.tiles[19] || [];
+          for (var i = 0; i < favs19.length; i++) {
+            if (favs19[i].id === tile.favId) {
+              ['thumb', 'variants', 'prompt'].forEach(function (k) {
+                if (tile[k]) favs19[i][k] = JSON.parse(JSON.stringify(tile[k]));
+                else delete favs19[i][k];
+              });
+              updates['vault/tiles/19'] = favs19.map(stripTile);
+              break;
+            }
+          }
+        });
+      }
+      return favJob.then(function () { return persistToFirebase([], [], updates); });
+    });
+  });
+}
+/* 최애 탭 저장 뒤 연결 캐릭터 샤드만 동기화한다 (최애 -> 캐릭터). */
+function syncFavToChar() {
+  var favs19 = state.tiles[19] || [];
+  var linked = favs19.filter(function (t) { return t.linkId; });
+  if (!linked.length) return Promise.resolve();
+  return loadCharIndex().then(function () {
+    if (state._charLegacy) {
+      var extra = syncLinkedTiles(19);
+      return extra.length ? persistToFirebase([], []) : null;
+    }
+    var updates = {};
+    var chain = Promise.resolve();
+    linked.forEach(function (fav) {
+      chain = chain.then(function () {
+        var shard = charSearchShardOf(fav.linkId);
+        return fbRef('vault/charSearch/' + shard + '/' + fav.linkId).once('value').then(function (snap) {
+          var e = snap.val();
+          if (!e) return null;
+          var folders = state.charIndex.folders || [];
+          var entry = folders[e[1]];
+          if (!entry) return null;
+          var part = e[4] || 0;
+          return loadCharPart(entry, part).then(function (arr) {
+            for (var i = 0; i < arr.length; i++) {
+              if (arr[i].id !== fav.linkId) continue;
+              var changed = false;
+              ['thumb', 'variants', 'prompt'].forEach(function (k) {
+                var a = JSON.stringify(fav[k] || null), b = JSON.stringify(arr[i][k] || null);
+                if (a !== b) {
+                  if (fav[k]) arr[i][k] = JSON.parse(a); else delete arr[i][k];
+                  changed = true;
+                }
+              });
+              if (changed) {
+                updates['vault/charSeries/' + charPartKey(entry, part)] = arr.map(stripTile);
+                updates['vault/charSearch/' + shard + '/' + fav.linkId] =
+                  charSearchEntryOf(arr[i], entry[0]);
+              }
+              break;
+            }
+          });
+        });
+      });
+    });
+    return chain.then(function () {
+      if (Object.keys(updates).length) return persistToFirebase([], [], updates);
+      return null;
+    });
+  });
+}
+
 function loadTabTiles(tabId) {
+  if (tabId === 18) return loadCharIndex().then(function () { return state.tiles[18] || []; });
   if (state.loadedTabs[tabId]) return Promise.resolve(state.tiles[tabId] || []);
   if (state._tabLoading[tabId]) return state._tabLoading[tabId];
   var keys = fbTileKeys(tabId);
@@ -4888,26 +5402,29 @@ function loadTabTiles(tabId) {
   return p;
 }
 function preloadAll() {
-  var ids = state.tabs.map(function (t) { return t.id; });
-  // 이미 불러온 탭(첫 탭 등)도 개수에 포함해야 19/19가 된다.
-  var done = ids.filter(function (id) { return state.loadedTabs[id]; }).length;
+  /* 시작할 때 전부 받지 않는다. 캐릭터 탭(18)은 인덱스조차 들어갈 때 받고,
+     큰 탭은 전체 검색을 할 때 받는다. 작은 탭만 뒤에서 천천히 준비한다. */
+  var queue = state.tabs.filter(function (t) {
+    return t.id !== 18 && !state.loadedTabs[t.id] && (t.tileCount || 0) <= 3000;
+  }).map(function (t) { return t.id; });
+  var done = 0;
   function tick() {
     done++;
-    $('preloadState').textContent = done >= ids.length
-      ? '전체 데이터 준비 완료 (' + done + '/' + ids.length + ')'
-      : '전체 데이터 ' + done + '/' + ids.length + '개 탭 준비됨';
+    var el = $('preloadState');
+    if (el) el.textContent = done >= queue.length
+      ? '가벼운 탭 준비 완료 · 큰 탭과 캐릭터는 열 때 받아요'
+      : '탭 준비 중 ' + done + '/' + queue.length;
     updateTabbarTop();
-    if (state.globalQuery) runGlobalSearch();
   }
-  var queue = ids.filter(function (id) { return !state.loadedTabs[id]; });
   if (!queue.length) { tick(); return; }
-  var i = 0, batch = 6;
+  var i = 0;
   function next() {
-    var slice = queue.slice(i, i + batch); i += batch;
+    var slice = queue.slice(i, i + 2); i += 2;
     if (!slice.length) return;
     Promise.all(slice.map(function (id) { return loadTabTiles(id).then(tick, tick); })).then(next);
   }
-  next();
+  if (window.requestIdleCallback) requestIdleCallback(next, { timeout: 3000 });
+  else setTimeout(next, 800);
 }
 
 /* ---------- 렌더링 ---------- */
@@ -4927,7 +5444,8 @@ function moreTabList() {
   return orderedTabs().filter(function (t) { return !!t.more; });
 }
 function tileCountOf(tab) {
-  var loaded = state.tiles[tab.id];
+  if (tab.id === 18) return state.charIndex ? state.charIndex.total : (tab.tileCount || 0);
+  var loaded = state.loadedTabs[tab.id] ? state.tiles[tab.id] : null;
   var n = loaded ? loaded.length : (tab.tileCount || 0);
   // 의상 탭은 미러 타일 984개를 더한 개수를 표시한다 (저장되는 tileCount는 42 그대로)
   if (tab.id === MIRROR_TAB_ID) n += (state.trunkTiles || []).length;
@@ -5035,10 +5553,9 @@ function filteredTiles() {
   var out = tiles.filter(function (t) {
     // 그룹 칩과 같은 정규화 — 칩은 빈 그룹을 '(그룹 없음)'으로 보여준다.
     // (기존: 빈 그룹 타일은 '(그룹 없음)' 칩을 눌러도 0건이 나왔음 — 의상 탭 42개 전부 해당)
-    if (state.grpFilter && (t.grp || '(그룹 없음)') !== state.grpFilter) return false;
+    if (state.activeTabId !== 18 && state.grpFilter && (t.grp || '(그룹 없음)') !== state.grpFilter) return false;
     if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
-    if (state.activeTabId === 18 && !q && state.charFolder && state.charFolder !== '__all__' &&
-        folderSeriesOf(t) !== state.charFolder) return false;
+    // 캐릭터 탭은 이미 해당 시리즈/검색 결과만 받아 둔 상태라 폴더 필터를 다시 걸지 않는다
     // 의상 탭 서브탭 필터 (트렁크 규칙) — 'all'도 랜덤 타일은 제외
     if (state.activeTabId === MIRROR_TAB_ID && !outfitSubMatch(t, state.outfitSub)) return false;
     return tileMatchesPrepared(t, prepared);
@@ -5191,8 +5708,11 @@ function wireTiles(gridEl, tilesOf) {
     if (!tile) return;
     var body = wrap.querySelector('.tile-body');
     if (body) body.addEventListener('click', function () {
-      copyText(activePrompt(tile), '프롬프트를 복사했어요');
-      flashCopy(wrap);
+      resolveCharTile(tile).then(function (full) {
+        tile = full;
+        copyText(activePrompt(full), '프롬프트를 복사했어요');
+        flashCopy(wrap);
+      });
     });
     // 바리에이션 버튼 — 타일 본문 복사(프롬프트 복사)와 겹치지 않게 전파를 막는다.
     // 누르면 그 색이 선택되고, 미리보기·복사 프롬프트가 그 색으로 바뀐다.
@@ -5218,16 +5738,19 @@ function wireTiles(gridEl, tilesOf) {
     var favBtn = wrap.querySelector('.tile-fav');
     if (favBtn) favBtn.addEventListener('click', function (e) {
       e.stopPropagation();
-      toggleFav(tile);
+      resolveCharTile(tile).then(function (full) { tile = full; toggleFav(full); });
     });
     wrap.querySelectorAll('.tile-act').forEach(function (b) {
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         var act = b.dataset.act;
-        if (act === 'view') openDetail(tile);
-        else if (act === 'neg') copyText(tile.uc || '', '네거티브를 복사했어요');
-        else if (act === 'edit') openEdit(tile);
-        else if (act === 'del') deleteTile(tile);
+        resolveCharTile(tile).then(function (full) {
+          tile = full;
+          if (act === 'view') openDetail(full);
+          else if (act === 'neg') copyText(full.uc || '', '네거티브를 복사했어요');
+          else if (act === 'edit') openEdit(full);
+          else if (act === 'del') deleteTile(full);
+        });
       });
     });
   });
@@ -7572,7 +8095,7 @@ var SERIES_LOGO = {
 
 };
 function folderTileHtml(f) {
-  var key = SERIES_LOGO[f.name] || (f.thumbTile ? displayThumb(f.thumbTile) : '');
+  var key = SERIES_LOGO[f.name] || f.thumbKey || (f.thumbTile ? displayThumb(f.thumbTile) : '');
   var body = key
     ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy"></span>' +
       '<span class="tile-name">' + esc(f.name) + '</span>'
@@ -7606,10 +8129,8 @@ function renderFolderBar() {
   bar.querySelectorAll('[data-folder-nav]').forEach(function (b) {
     b.addEventListener('click', function () {
       var nav = b.getAttribute('data-folder-nav');
-      state.charFolder = nav === 'folders' ? null : nav;
-      if (nav === 'folders' && state.query) { state.query = ''; $('tabSearch').value = ''; }
-      state.shown = PAGE;
-      renderChips(); renderGrid();
+      if (nav === 'folders' && state.query) { state.query = ''; $('tabSearch').value = ''; state._charSearchSeq++; }
+      openCharFolder(nav === 'folders' ? null : nav);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
@@ -7617,19 +8138,32 @@ function renderFolderBar() {
 function renderGrid() {
   renderFolderBar();
   var grid = $('tileGrid');
+  // 캐릭터 탭: 검색이면 검색 샤드를, 폴더면 그 시리즈만 지연 로딩한다
+  if (state.activeTabId === 18 && state.query.trim()) {
+    if (state._charSearchQuery !== state.query.trim()) runCharTabSearch(state.query.trim());
+  } else if (state.activeTabId === 18 && state.charFolder && state.charFolder !== '__all__') {
+    if (!state._charFolderLoading && state._charTilesFolder !== state.charFolder) {
+      loadCharFolder(state.charFolder);
+    }
+  } else if (state.activeTabId === 18 && state.charFolder === '__all__') {
+    if (!state._charAll) loadCharAllNext();
+  }
   // 캐릭터 탭 폴더 목록: 검색 중이 아니고 폴더를 안 골랐으면 시리즈 폴더부터
   if (inCharFolderMode() && state.charFolder === null) {
-    var base = currentTiles().filter(function (t) {
-      return !state.grpFilter || (t.grp || '(그룹 없음)') === state.grpFilter;
-    });
-    var folders = charFolders(base);
+    var folders;
+    if (state.charIndex) {
+      folders = state.charIndex.folders.map(function (e) {
+        return { name: e[0], count: e[1], thumbKey: e[4] || '' };
+      });
+    } else {
+      loadCharIndex().then(function () { if (state.activeTabId === 18) { renderChips(); renderGrid(); } });
+      folders = state._charLegacy ? charFolders(currentTiles()) : [];
+    }
     var fshow = folders.slice(0, state.shown);
     grid.innerHTML = fshow.map(folderTileHtml).join('');
     grid.querySelectorAll('[data-folder]').forEach(function (b) {
       b.addEventListener('click', function () {
-        state.charFolder = b.getAttribute('data-folder');
-        state.shown = PAGE;
-        renderChips(); renderGrid();
+        openCharFolder(b.getAttribute('data-folder'));
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
@@ -7640,16 +8174,21 @@ function renderGrid() {
     if (!folders.length) $('emptyState').textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
     var ftab = tabById(state.activeTabId);
     $('statusLine').textContent = ftab
-      ? ftab.name + ' · 총 ' + currentTiles().length + '개 · 시리즈 폴더 ' + folders.length + '개 · 표시 ' + fshow.length + '개'
+      ? ftab.name + ' · 총 ' + tileCountOf(ftab).toLocaleString('ko-KR') + '개 · 시리즈 폴더 ' + folders.length.toLocaleString('ko-KR') + '개 · 표시 ' + fshow.length + '개' +
+        (folders.length ? '' : ' · 폴더 목록 받는 중…')
       : '';
     return;
   }
   var list = filteredTiles();
   var show = list.slice(0, state.shown);
   grid.innerHTML = show.map(function (t) { return tileHtml(t); }).join('');
-  wireTiles(grid, function (tabId, id) { return findTile(tabId, id); });
+  var shownById = {};
+  show.forEach(function (t) { shownById[t.tabId + ':' + t.id] = t; });
+  wireTiles(grid, function (tabId, id) { return shownById[tabId + ':' + id] || findTile(tabId, id); });
   var remain = list.length - state.shown;
-  $('tabMoreBtn').style.display = remain > 0 ? '' : 'none';
+  var charAllMore = state.activeTabId === 18 && state.charFolder === '__all__' && !state.query.trim() &&
+    state.charIndex && state._charAll && state._charAll.nextShard < (state.charIndex.searchShards || 64);
+  $('tabMoreBtn').style.display = (remain > 0 || charAllMore) ? '' : 'none';
   $('tabMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
   var tab = tabById(state.activeTabId);
   var empty = $('emptyState');
@@ -7658,6 +8197,7 @@ function renderGrid() {
     (state.activeTabId === MIRROR_TAB_ID && state.outfitSub !== 'all');
   if (list.length === 0) {
     if (!tab) empty.textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
+    else if (tab.id === 18 && (state._charSearchProgress || state._charFolderLoading || !state.charIndex)) empty.textContent = '받는 중…';
     else if (hasFilter) empty.textContent = '검색 결과 없음';
     else empty.textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
     empty.classList.remove('hidden');
@@ -7668,10 +8208,22 @@ function renderGrid() {
     else if (state.mirrorSource === 'stale') mirrorNote = ' · 미러 저장본 ' + mirrorCacheAgeText(state.mirrorCacheAt) + ' (최신본 받는 중)';
     else if (state.mirrorSource === 'live') mirrorNote = ' · 미러 실시간';
   }
+  var totalText = tab ? tileCountOf(tab).toLocaleString('ko-KR') : '0';
+  var charNote = '';
+  if (tab && tab.id === 18) {
+    if (state.query.trim()) charNote = state._charSearchProgress ? ' · ' + state._charSearchProgress : '';
+    else if (state.charFolder === '__all__' && state._charAll) {
+      charNote = ' · 전체보기 ' + state._charAll.entries.length.toLocaleString('ko-KR') + '개 받음';
+    } else if (state.charFolder) {
+      var ce = charEntry(state.charFolder);
+      charNote = ' · ' + state.charFolder + ' ' + (ce ? ce[1].toLocaleString('ko-KR') : list.length) + '명' +
+        (state._charFolderLoading ? ' · 받는 중…' : '');
+    }
+  }
   $('statusLine').textContent = tab
-    ? tab.name + ' · 총 ' + currentTiles().length + '개' +
+    ? tab.name + ' · 총 ' + totalText + '개' +
       (hasFilter ? ' · 검색 결과 ' + list.length + '개' : '') +
-      ' · 표시 ' + show.length + '개' + mirrorNote
+      ' · 표시 ' + show.length + '개' + mirrorNote + charNote
     : '';
 }
 
@@ -7680,6 +8232,7 @@ function renderGrid() {
    (그룹 없음)은 저장된 그룹이 아니라서 이름 변경은 안 되고 순서 이동만 된다.
    의상 탭의 미러 그룹(costume-general)은 트렁크에서 오는 보기 전용이라 이름 변경·이동이 안 된다. */
 function groupOrderOf(tabId) {
+  if (tabId === 18) return ['캐릭터'];
   var tab = tabById(tabId);
   if (tab && Array.isArray(tab.groupOrder) && tab.groupOrder.length) return tab.groupOrder.slice();
   var tiles = state.tiles[tabId] || [];
@@ -7702,6 +8255,7 @@ function renameGroup(oldName, newName) {
   if (!newName || newName === oldName) return;
   if (oldName === '(그룹 없음)') { toast('그룹 없음은 이름을 바꿀 수 없어요'); return; }
   if (oldName === 'costume-general') { toast('트렁크 미러 그룹은 볼트에서 바꿀 수 없어요'); return; }
+  if (tabId === 18) { toast('캐릭터 탭 그룹은 시리즈 폴더로 나눠져 있어요'); return; }
   var tiles = state.tiles[tabId] || [];
   var changed = false;
   tiles.forEach(function (t) {
@@ -7732,6 +8286,15 @@ function moveGroup(name, dir) {
 function renderChips() {
   var row = $('chipRow');
   row.innerHTML = '';
+  if (state.activeTabId === 18) {
+    var total = state.charIndex ? state.charIndex.total : (tabById(18) || {}).tileCount || 0;
+    var c18 = document.createElement('button');
+    c18.type = 'button'; c18.className = 'chip';
+    c18.setAttribute('aria-pressed', 'true');
+    c18.innerHTML = '캐릭터 <span class="chip-count">' + total.toLocaleString('ko-KR') + '</span>';
+    row.appendChild(c18);
+    return;
+  }
   var tiles = currentTiles();
   if (!tiles.length) return;
   // 그룹 칩 (최애 탭 포함 전 탭) — 저장된 groupOrder 순으로, 없으면 첫 등장 순
@@ -7879,6 +8442,9 @@ function selectTab(tabId, focusSearch) {
   state.grpFilter = '';
   state.seriesFilter = '';
   state.charFolder = null; // 캐릭터 탭에 들어오면 시리즈 폴더부터
+  state._charAll = null;
+  state._charSearchQuery = '';
+  state._charSearchSeq++;
   state.outfitSub = 'all'; // 탭을 바꾸면 의상 서브탭을 전체로 초기화
   state.shown = PAGE;
   state.catEdit = false; // 탭을 바꾸면 카테고리 편집 모드를 끈다
@@ -7958,6 +8524,7 @@ var globalCache = new Map();
 function runGlobalSearch() {
   var q = state.globalQuery.trim();
   if (!q) {
+    state._charSearchSeq++;
     $('globalResults').classList.add('hidden');
     $('tabView').classList.remove('hidden');
     return;
@@ -7966,25 +8533,54 @@ function runGlobalSearch() {
   if (globalCache.has(key)) {
     state.globalResults = globalCache.get(key);
     state.globalShown = PAGE;
+    state._globalProgress = '';
     renderGlobal();
     return;
   }
+  var seq = ++state._charSearchSeq;
   var prepared = prepareQuery(q);
-  var results = [];
-  state.tabs.forEach(function (tab) {
-    // 의상 탭은 미러 타일도 전체 검색에 포함한다
-    var list = (state.tiles[tab.id] || []);
-    if (tab.id === MIRROR_TAB_ID) list = list.concat(state.trunkTiles || []);
-    list.forEach(function (t) {
-      if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q) });
+  var charTab = tabById(18);
+  var charResults = [];
+  state._globalProgress = '검색 중…';
+  function compute() {
+    if (seq !== state._charSearchSeq || state.globalQuery.trim() !== q) return;
+    var results = [];
+    state.tabs.forEach(function (tab) {
+      if (tab.id === 18) return; // 캐릭터는 검색 샤드 결과로 합친다
+      var list = (state.tiles[tab.id] || []);
+      if (tab.id === MIRROR_TAB_ID) list = list.concat(state.trunkTiles || []);
+      list.forEach(function (t) {
+        if (tileMatchesPrepared(t, prepared)) results.push({ tile: t, tab: tab, score: scoreTile(t, q) });
+      });
     });
-  });
-  results.sort(function (a, b) { return b.score - a.score; });
-  if (globalCache.size > 20) globalCache.delete(globalCache.keys().next().value);
-  globalCache.set(key, results);
-  state.globalResults = results;
+    charResults.forEach(function (t) {
+      results.push({ tile: t, tab: charTab, score: scoreTile(t, q) });
+    });
+    results.sort(function (a, b) { return b.score - a.score; });
+    state.globalResults = results;
+    renderGlobal();
+    return results;
+  }
   state.globalShown = PAGE;
-  renderGlobal();
+  compute();
+  // 큰 탭은 전체 검색을 할 때만 받는다
+  var bigTabs = state.tabs.filter(function (t) { return t.id !== 18 && !state.loadedTabs[t.id]; });
+  Promise.all(bigTabs.map(function (t) { return loadTabTiles(t.id).catch(function () {}); }))
+    .then(function () { compute(); });
+  collectCharMatches(q, seq, function (results, done, total) {
+    charResults = results;
+    state._globalProgress = done < total ? ('캐릭터 검색 중… ' + done + '/' + total) : '';
+    compute();
+  }).then(function (results) {
+    if (seq !== state._charSearchSeq) return;
+    charResults = results;
+    state._globalProgress = '';
+    var finalResults = compute();
+    if (finalResults) {
+      if (globalCache.size > 20) globalCache.delete(globalCache.keys().next().value);
+      globalCache.set(key, finalResults);
+    }
+  });
 }
 function renderGlobal() {
   var q = state.globalQuery.trim();
@@ -7992,12 +8588,15 @@ function renderGlobal() {
   $('globalResults').classList.remove('hidden');
   var loadedCount = state.tabs.filter(function (t) { return state.loadedTabs[t.id]; }).length;
   $('globalTitle').textContent = '전체 검색: “' + q + '” — ' + state.globalResults.length + '개' +
-    (loadedCount < state.tabs.length ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : '');
+    (state._globalProgress ? ' (' + state._globalProgress + ')' :
+      (loadedCount < state.tabs.length - 1 ? ' (아직 ' + loadedCount + '/' + state.tabs.length + '개 탭만 검색됨)' : ''));
   var show = state.globalResults.slice(0, state.globalShown);
   $('globalGrid').innerHTML = show.map(function (r) {
     return tileHtml(r.tile);
   }).join('');
-  wireTiles($('globalGrid'), function (tabId, id) { return findTile(tabId, id); });
+  var gById = {};
+  show.forEach(function (r) { gById[r.tile.tabId + ':' + r.tile.id] = r.tile; });
+  wireTiles($('globalGrid'), function (tabId, id) { return gById[tabId + ':' + id] || findTile(tabId, id); });
   var remain = state.globalResults.length - state.globalShown;
   $('globalMoreBtn').style.display = remain > 0 ? '' : 'none';
   $('globalMoreBtn').textContent = remain > 0 ? ('더 보기 · ' + remain + '개 남음') : '더 보기';
@@ -8171,8 +8770,13 @@ function collectVariants() {
 /* ---------- 편집 ---------- */
 function openEdit(tile) {
   if (!requireAuth()) return;
+  if (!tile && state.activeTabId === 18 && !state.charIndex && !state._charLegacy) {
+    loadCharIndex().then(function () { openEdit(null); });
+    toast('캐릭터 목록을 받는 중이에요');
+    return;
+  }
   if (tile && tile.mirror) { toast('트렁크에서 가져온 타일은 트렁크에서 수정해요'); return; }
-  state.editing = tile ? { tabId: tile.tabId, id: tile.id } : { tabId: state.activeTabId, id: null };
+  state.editing = tile ? { tabId: tile.tabId, id: tile.id, tile: tile } : { tabId: state.activeTabId, id: null };
   state.pendingThumb = null;
   $('editTitle').textContent = tile ? '타일 수정' : '타일 추가';
   $('fName').value = tile ? tile.name || '' : '';
@@ -8195,15 +8799,20 @@ function saveEdit(e) {
   var prompt = $('fPrompt').value.trim();
   if (!name || !prompt) { toast('이름과 프롬프트는 필수예요'); return; }
   var tabId = state.editing.tabId;
-  var tiles = state.tiles[tabId] || [];
+  var tiles = state.tiles[tabId] || (state.tiles[tabId] = []);
   var tile;
-  if (state.editing.id != null) {
-    tile = tiles.find(function (x) { return x.id === state.editing.id; });
+  var isNew = state.editing.id == null;
+  var prevFolder = null;
+  if (!isNew) {
+    tile = state.editing.tile || tiles.find(function (x) { return x.id === state.editing.id; });
     if (!tile) { toast('타일을 찾지 못했어요'); return; }
+    if (tabId === 18) prevFolder = tile._charFolder || folderSeriesOf(tile);
   } else {
-    var maxId = tiles.reduce(function (m, x) { return Math.max(m, x.id || 0); }, 0);
-    tile = { id: maxId + 1, tabId: tabId, postCount: 0, thumb: '' };
-    tiles.push(tile);
+    var maxId = (tabId === 18 && state.charIndex)
+      ? (state.charIndex.maxId || 0)
+      : tiles.reduce(function (m, x) { return Math.max(m, x.id || 0); }, 0);
+    tile = { id: maxId + 1, tabId: tabId, grp: tabId === 18 ? '캐릭터' : '' };
+    if (tabId !== 18) tiles.push(tile);
   }
   tile.name = name;
   tile.grp = $('fGrp').value.trim();
@@ -8223,7 +8832,14 @@ function saveEdit(e) {
     }
     tile.thumb = state.pendingThumb.key;
   }
-  saveTabTiles(tabId);
+  if (tabId === 18) {
+    var nf = folderSeriesOf(tile);
+    var at = tiles.indexOf(tile);
+    if (state.charFolder === nf && at === -1 && !state.query.trim()) tiles.push(tile);
+    if (state.charFolder && state.charFolder !== '__all__' && state.charFolder !== nf && at !== -1) tiles.splice(at, 1);
+    state._charSearchQuery = '';
+  }
+  saveTabTiles(tabId, { tile: tile, prevFolder: prevFolder, isNew: isNew });
   closeModal('editModal');
   renderChips(); renderGrid(); renderTabs();
   refreshGlobalIfVisible();
@@ -8239,7 +8855,9 @@ function deleteTile(tile) {
   var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
   if (idx !== -1) tiles.splice(idx, 1);
   if (state.detailTile && state.detailTile.id === tile.id) state.detailTile = null;
-  saveTabTiles(tile.tabId);
+  var prevFolder = tile.tabId === 18 ? (tile._charFolder || folderSeriesOf(tile)) : null;
+  if (tile.tabId === 18) state._charSearchQuery = '';
+  saveTabTiles(tile.tabId, { tile: tile, prevFolder: prevFolder, deleted: true });
   closeModal('detailModal');
   renderChips(); renderGrid(); renderTabs();
   refreshGlobalIfVisible();
@@ -8563,7 +9181,14 @@ function init() {
       runGlobalSearch();
     }, 200);
   });
-  $('tabMoreBtn').addEventListener('click', function () { state.shown += PAGE; renderGrid(); });
+  $('tabMoreBtn').addEventListener('click', function () {
+    state.shown += PAGE;
+    if (state.activeTabId === 18 && state.charFolder === '__all__' && !state.query.trim() &&
+        state._charAll && state.shown >= state._charAll.entries.length) {
+      loadCharAllNext().then(function () { renderGrid(); });
+    }
+    renderGrid();
+  });
   $('globalMoreBtn').addEventListener('click', function () { state.globalShown += PAGE; renderGlobal(); });
   $('addTileBtn').addEventListener('click', function () { openEdit(null); });
   $('catEditBtn').addEventListener('click', function () {
