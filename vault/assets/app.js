@@ -4097,10 +4097,14 @@ function varToggleLabel(tile, open) {
 /* ---------- 바리에이션 썸네일 미리 로딩 ----------
    타일 이미지는 loading="lazy"라 바리에이션 선택으로 src만 바꾸면 브라우저가
    로딩을 뒤로 미뤄 한참 뒤에야 뜨고, 상세 보기에서 같은 URL이 캐시에 들어간
-   뒤에야 보였다. 그래서 (1) 화면 근처 타일의 바리에이션 썸네일을 낮은
-   우선순위로 미리 받아두고, (2) 버튼에 닿으면 그 썸네일을 높은 우선순위로
-   당기고, (3) 선택하면 eager+high로 즉시 교체한다. 기본 썸네일이 없거나
-   깨져 이미지 요소 자체가 없는 타일도 선택 시 요소를 다시 만든다. */
+   뒤에야 보였다. 그래서 (1) 버튼에 닿으면(pointerenter/down·focus) 그
+   썸네일을 높은 우선순위로 당기고, (2) 선택하면 eager+high로 즉시 교체한다.
+   기본 썸네일이 없거나 깨져 이미지 요소 자체가 없는 타일도 선택 시 요소를
+   다시 만든다.
+   화면 근처 타일의 바리에이션 썸네일을 전부 미리 받던 방식은 2026-12-18에
+   뺐다 — 안 누를 썸네일까지 받아 Cloudinary 전송 크레딧을 먹었다
+   (무료 25크레딧, 1크레딧=전송 1GB). 패널/상세를 열 때만 앞쪽 몇 개를
+   낮은 우선순위로 받는다. */
 var _thumbPreloads = {};   // url -> Image (중복 요청 방지 + 캐시 유지)
 var _thumbQueue = [];      // 낮은 우선순위 대기열
 var _thumbActive = 0;
@@ -4130,6 +4134,10 @@ function preloadThumbUrl(url, priority) {
   try { img.fetchPriority = priority || 'low'; } catch (e) {}
   img._url = url;
   _thumbPreloads[url] = img;
+  /* Image 객체를 무한히 들고 있지 않는다 — HTTP 캐시(max-age 30일)가
+     재방문 전송을 막아주므로 오래된 항목은 버려도 다시 받지 않는다. */
+  var keys = Object.keys(_thumbPreloads);
+  if (keys.length > 240) keys.slice(0, keys.length - 240).forEach(function (k) { delete _thumbPreloads[k]; });
   img.addEventListener('error', function () {
     if (_thumbPreloads[url] === img) delete _thumbPreloads[url];   // 다음에 다시 시도
   });
@@ -4137,10 +4145,12 @@ function preloadThumbUrl(url, priority) {
   else { _thumbQueue.push(img); pumpThumbQueue(); }
   return img;
 }
-/* 타일의 바리에이션 썸네일 전부 미리 받기 (기본 썸네일은 타일 이미지가 받는다). */
+/* 패널/상세를 열 때만 앞쪽 8개까지 미리 받기 (전부 받으면 전송 크레딧 낭비).
+   나머지는 버튼에 닿을 때 높은 우선순위로 당긴다. */
 function preloadVariantThumbs(tile) {
+  var n = 0;
   tileVariants(tile).forEach(function (v) {
-    if (v.thumb) preloadThumbUrl(cloudinaryUrl(v.thumb, 400), 'low');
+    if (v.thumb && n < 8) { preloadThumbUrl(cloudinaryUrl(v.thumb, 400), 'low'); n++; }
   });
 }
 /* 특정 바리에이션(-1=기본) 썸네일만 높은 우선순위로 당기기. */
@@ -4149,24 +4159,8 @@ function preloadVariantThumb(tile, idx) {
   var key = (idx >= 0 && vs[idx] && vs[idx].thumb) ? vs[idx].thumb : (tile.thumb || '');
   if (key) preloadThumbUrl(cloudinaryUrl(key, 400), 'high');
 }
-var _varThumbObserver = null;
-/* 화면 근처에 온 타일만 바리에이션 썸네일을 미리 받는다 (전부 받으면 무겁다). */
-function observeVariantThumbs(wrap, tile) {
-  var has = tileVariants(tile).some(function (v) { return !!v.thumb; });
-  if (!has) return;
-  if (!('IntersectionObserver' in window)) { preloadVariantThumbs(tile); return; }
-  if (!_varThumbObserver) {
-    _varThumbObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (!en.isIntersecting) return;
-        _varThumbObserver.unobserve(en.target);
-        if (en.target._varTile) preloadVariantThumbs(en.target._varTile);
-      });
-    }, { rootMargin: '400px' });
-  }
-  wrap._varTile = tile;
-  _varThumbObserver.observe(wrap);
-}
+/* 화면 근처 타일 바리에이션을 전부 미리 받던 관찰자는 뺐다 (전송 크레딧).
+   버튼 hover/pointerdown/focus 시점의 당기기가 즉시 표시를 담당한다. */
 /* 썸네일 없는 타일 본문 (tileHtml과 같은 모양). */
 function tileNoimgHtml(tile) {
   var showPrompt = activePrompt(tile);
@@ -5856,7 +5850,7 @@ function tileHtml(tile) {
       '<span class="tile-name">' + esc(tile.name) + '</span>';
   } else if (key) {
     /* 이미 고른 바리에이션 썸네일은 lazy로 미루지 않는다 */
-    var eager = (active >= 0 && vs[active].thumb) ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"';
+    var eager = (active >= 0 && vs[active].thumb) ? ' loading="eager" fetchpriority="high"' : ' loading="lazy" fetchpriority="low"';
     body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt=""' + eager + ' decoding="async" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span>';
   } else {
@@ -5949,7 +5943,6 @@ function wireTiles(gridEl, tilesOf) {
     var id = Number(wrap.dataset.tileId);
     var tile = tilesOf(tabId, id);
     if (!tile) return;
-    observeVariantThumbs(wrap, tile);
     var body = wrap.querySelector('.tile-body');
     if (body) body.addEventListener('click', function () {
       resolveCharTile(tile).then(function (full) {
@@ -8353,7 +8346,7 @@ var SERIES_LOGO = {
 function folderTileHtml(f) {
   var key = SERIES_LOGO[f.name] || f.thumbKey || (f.thumbTile ? displayThumb(f.thumbTile) : '');
   var body = key
-    ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy"></span>' +
+    ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" decoding="async" fetchpriority="low"></span>' +
       '<span class="tile-name">' + esc(f.name) + '</span>'
     : '<span class="tile-media"><span class="tile-noimg">' +
       '<span class="tile-cho">' + esc(firstChoseong(f.name)) + '</span>' +
