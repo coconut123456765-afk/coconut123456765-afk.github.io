@@ -5820,7 +5820,7 @@ function filteredTiles() {
     if (state.seriesFilter && deriveSeries(t) !== state.seriesFilter) return false;
     // 캐릭터 탭은 이미 해당 시리즈/검색 결과만 받아 둔 상태라 폴더 필터를 다시 걸지 않는다
     // 의상 탭 서브탭 필터 (트렁크 규칙) — 'all'도 랜덤 타일은 제외
-    if (state.activeTabId === MIRROR_TAB_ID && !outfitSubMatch(t, state.outfitSub)) return false;
+    if (state.activeTabId === MIRROR_TAB_ID && state.grpFilter === 'costume-general' && !outfitSubMatch(t, state.outfitSub)) return false;
     return tileMatchesPrepared(t, prepared);
   });
   if (q) {
@@ -8607,7 +8607,7 @@ function renderChips() {
       wrap.className = 'chip-edit';
       var canRename = g !== '(그룹 없음)' && g !== 'costume-general';
       wrap.innerHTML = '<button type="button" class="chip-mini" data-mv="-1" title="앞으로"' + (i === 0 ? ' disabled' : '') + '>◀</button>' +
-        '<span class="chip-name">' + esc(g) + '</span> <span class="chip-count">' + counts[g] + '</span>' +
+        '<span class="chip-name">' + esc(g === 'costume-general' ? '트렁크 옷장' : g) + '</span> <span class="chip-count">' + counts[g] + '</span>' +
         '<button type="button" class="chip-mini" data-mv="1" title="뒤로"' + (i === groups.length - 1 ? ' disabled' : '') + '>▶</button>' +
         (canRename ? '<button type="button" class="chip-mini" data-rn="1" title="이름 변경">✎</button>' : '');
       wrap.querySelectorAll('[data-mv]').forEach(function (b) {
@@ -8633,10 +8633,10 @@ function renderChips() {
     var c = document.createElement('button');
     c.type = 'button'; c.className = 'chip';
     c.setAttribute('aria-pressed', String(state.grpFilter === g));
-    c.innerHTML = esc(g) + ' <span class="chip-count">' + counts[g] + '</span>';
+    c.innerHTML = esc(g === 'costume-general' ? '트렁크 옷장' : g) + ' <span class="chip-count">' + counts[g] + '</span>';
     c.addEventListener('click', function () {
       state.grpFilter = state.grpFilter === g ? '' : g;
-      state.shown = PAGE; renderChips(); renderGrid();
+      state.shown = PAGE; renderChips(); renderOutfitSubs(); renderGrid();
     });
     row.appendChild(c);
   });
@@ -8673,7 +8673,7 @@ var OUTFIT_SUBS = [
 function renderOutfitSubs() {
   var row = $('outfitSubRow');
   if (!row) return;
-  if (state.activeTabId !== MIRROR_TAB_ID) { row.style.display = 'none'; row.innerHTML = ''; return; }
+  if (state.activeTabId !== MIRROR_TAB_ID || state.grpFilter !== 'costume-general') { row.style.display = 'none'; row.innerHTML = ''; return; }
   row.style.display = '';
   row.innerHTML = '';
   OUTFIT_SUBS.forEach(function (pair) {
