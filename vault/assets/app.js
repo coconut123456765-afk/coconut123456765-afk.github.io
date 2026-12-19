@@ -3755,6 +3755,32 @@ function loadFavs() {
 }
 function saveFavs() {
   try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {}
+  /* 서버에도 저장 — 브라우저 데이터가 지워져도 초기화되지 않게 (2026-12-19) */
+  if (isSignedIn() && !_favFromServer) {
+    try { fbRef('vault/favorites').set(favs); } catch (e) {}
+  }
+}
+var _favFromServer = false;
+var _favSyncStarted = false;
+function syncFavsFromServer() {
+  if (_favSyncStarted) return;
+  _favSyncStarted = true;
+  try {
+    fbRef('vault/favorites').on('value', function (snap) {
+      var val = snap.val();
+      if (val == null) {
+        /* 서버에 아직 없으면 이 브라우저 즐겨찾기를 올려둔다 */
+        if (favs.length && isSignedIn()) { try { fbRef('vault/favorites').set(favs); } catch (e) {} }
+        return;
+      }
+      var arr = Array.isArray(val) ? val : Object.keys(val).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return val[k]; });
+      _favFromServer = true;
+      favs = arr.filter(function (f) { return f && f.id != null; });
+      try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {}
+      renderFavRemote();
+      _favFromServer = false;
+    });
+  } catch (e) {}
 }
 function favIndex(tabId, id) {
   for (var i = 0; i < favs.length; i++) if (favs[i].tabId === tabId && favs[i].id === id) return i;
@@ -9465,6 +9491,7 @@ function init() {
   addTabBtnEl = $('addTabBtn');
   loadFavs(); // 즐겨찾기 리모콘 — 타일 그리기 전에 불러둔다
   renderFavRemote();
+  syncFavsFromServer();
   applyFavRemotePrefs(); // 리모콘 펼침/위치(왼쪽·오른쪽) 저장값 적용 (기본: 펼침·오른쪽)
   initGuide(); // 구도·앵글 안내 패널 (접이식, 탭 데이터와 무관하게 바로 초기화)
   var theme = localStorage.getItem(THEME_KEY) || 'dark';
