@@ -8959,7 +8959,11 @@ function setThumbInto(imgEl, wrapEl, tile) {
   if (!imgData && !key) { wrapEl.classList.add('hidden'); return; }
   wrapEl.classList.remove('hidden');
   var url = imgData || thumbUrl(key, 800);
-  imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
+  imgEl.onerror = function () {
+    if (imgEl.src.indexOf(IMAGE_BASE + '/vault/') === 0 && !imgEl.dataset.fellBack) { imgEl.dataset.fellBack = '1'; imgEl.src = THUMB_WORKER_BASE + imgEl.src.slice(IMAGE_BASE.length); return; }
+    if (imgEl.src.indexOf(THUMB_WORKER_BASE + '/vault/') === 0 && imgEl.dataset.fellBack === '1') { imgEl.dataset.fellBack = '2'; imgEl.src = IMAGE_FALLBACK_BASE + imgEl.src.slice(THUMB_WORKER_BASE.length); return; }
+    wrapEl.classList.add('hidden');
+  };
   imgEl.classList.remove('hidden');
   imgEl.loading = 'eager';
   try { imgEl.fetchPriority = 'high'; } catch (e) {}
@@ -8971,7 +8975,7 @@ function setThumbInto(imgEl, wrapEl, tile) {
     if (!imgEl.naturalWidth) { imgEl.removeAttribute('src'); imgEl.src = url; }
     imgEl.classList.remove('hidden');
   };
-  pre.onerror = function () { wrapEl.classList.add('hidden'); };
+  pre.onerror = function () { /* 본 img의 폴백 체인이 처리한다 */ };
   pre.src = url;
 }
 /* ---------- 채택 (최애 탭에 넣기) ----------
@@ -9130,7 +9134,7 @@ function variantRowHtml(v) {
   return '<div class="var-row"' + (thumb ? ' data-thumb="' + esc(thumb) + '"' : '') + '>' +
     '<input type="text" class="var-label" maxlength="40" placeholder="이름 (예: 핑크색)" value="' + esc(v && v.label || '') + '">' +
     '<textarea class="var-prompt" rows="2" maxlength="1000" placeholder="프롬프트 (예: pink babydoll)">' + esc(v && v.prompt || '') + '</textarea>' +
-    (thumb ? '<img class="var-thumb-img" src="' + esc(thumbUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '">' : '<img class="var-thumb-img hidden" alt="">') +
+    (thumb ? '<img class="var-thumb-img" src="' + esc(thumbUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '" onerror="tileThumbError(this)">' : '<img class="var-thumb-img hidden" alt="">') +
     '<button type="button" class="btn btn-plate btn-sm var-thumb-btn" title="이 바리에이션 썸네일 등록/교체">' + (thumb ? '썸네일 교체' : '썸네일 등록') + '</button>' +
     '<button type="button" class="btn btn-plate btn-sm var-thumb-del' + (thumb ? '' : ' hidden') + '" title="썸네일만 삭제 (바리에이션은 유지)">썸네일 삭제</button>' +
     '<input type="file" class="var-thumb-file hidden" accept="image/*">' +
@@ -9681,7 +9685,7 @@ function init() {
       entry.uploaded = true;
       entry.secureUrl = j.secure_url;
       $('thumbInfo').textContent = '올렸어요: ' + j.public_id + ' · ' + entry.note + ' (원본은 올리지 않았어요)';
-      $('thumbPreview').src = thumbUrl(entry.key, 400);
+      $('thumbPreview').src = entry.dataUrl || thumbUrl(entry.key, 400);
       $('thumbPreview').classList.remove('hidden');
     }).catch(function (err) {
       $('thumbInfo').textContent = '썸네일 업로드 실패: ' + err.message + ' — “업로드 다시 시도”를 눌러요.';
