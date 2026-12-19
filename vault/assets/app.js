@@ -4273,7 +4273,9 @@ function renderDetailVariants(tile) {
   /* 맨 앞의 '기본' 버튼 — 베이스 프롬프트로 돌아간다 (data-vi="-1"). */
   box.innerHTML = '<button type="button"' + variantBtnAttrs({ label: '기본' }, -1, active) + ' data-vi="-1">기본</button>' +
     vs.map(function (v, i) {
-    return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '">' + esc(v.label || v.prompt) + '</button>';
+    return '<button type="button"' + variantBtnAttrs(v, i, active) + ' data-vi="' + i + '">' +
+      (v.thumb ? '<img class="var-btn-thumb" src="' + esc(thumbUrl(v.thumb, 100)) + '" alt="" onerror="tileThumbError(this)">' : '') +
+      esc(v.label || v.prompt) + '</button>';
   }).join('');
   box.querySelectorAll('.tile-var').forEach(function (b) {
     var warm = function () { preloadVariantThumb(tile, Number(b.dataset.vi)); };
