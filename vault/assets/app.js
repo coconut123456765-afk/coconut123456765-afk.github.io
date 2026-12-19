@@ -22,6 +22,7 @@ var UPLOAD_PRESET = 'Unsigned';
    Pages에 없는 새 썸네일은 tileThumbError가 Cloudinary로 한 번 폴백한다. */
 var IMAGE_BASE = 'https://amber-shelf.pages.dev';
 var IMAGE_FALLBACK_BASE = 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload';
+var THUMB_WORKER_BASE = 'https://amber-shelf-thumbs.amber-shelf.workers.dev';
 var PAGE = 96;
 var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레일/더보기는 탭별 more 플래그로 정한다.
 
@@ -5818,10 +5819,15 @@ function firstChoseong(name) {
   return s.charAt(0) || '?';
 }
 function tileThumbError(img) {
-  /* Pages에 아직 없는 썸네일(신규 등록분)은 Cloudinary에서 한 번 더 찾는다 */
-  if (!img.dataset.fellBack && img.src && img.src.indexOf(IMAGE_BASE + '/vault/') === 0) {
+  /* Pages에 아직 없는 썸네일(신규 등록분)은 Worker(KV), 그다음 Cloudinary 순으로 찾는다 */
+  if (img.src && img.src.indexOf(IMAGE_BASE + '/vault/') === 0 && !img.dataset.fellBack) {
     img.dataset.fellBack = '1';
-    img.src = IMAGE_FALLBACK_BASE + img.src.slice(IMAGE_BASE.length);
+    img.src = THUMB_WORKER_BASE + img.src.slice(IMAGE_BASE.length);
+    return;
+  }
+  if (img.src && img.src.indexOf(THUMB_WORKER_BASE + '/vault/') === 0 && img.dataset.fellBack === '1') {
+    img.dataset.fellBack = '2';
+    img.src = IMAGE_FALLBACK_BASE + img.src.slice(THUMB_WORKER_BASE.length);
     return;
   }
   var tileEl = img.closest('.tile');
@@ -9126,7 +9132,7 @@ function addVariantRow(label, prompt, thumb) {
     thumbBtn.disabled = true;
     thumbBtn.textContent = '올리는 중…';
     processThumb(file, key).then(function (r) {
-      return uploadToCloudinary(r).then(function () { return r; });
+      return uploadThumb(r).then(function () { return r; });
     }).then(function (r) {
       row.dataset.thumb = r.key;
       var img = row.querySelector('.var-thumb-img');
@@ -9234,7 +9240,7 @@ function saveEdit(e) {
   // (상세 표시·검색용으로 계속 쓰인다 — 여기서 덮어쓰지 않는다)
   if (state.pendingThumb) {
     if (!state.pendingThumb.uploaded) {
-      toast('썸네일 Cloudinary 업로드가 아직 안 됐어요. “업로드 다시 시도”를 눌러요.');
+      toast('썸네일 업로드가 아직 안 됐어요. “업로드 다시 시도”를 눌러요.');
       return;
     }
     tile.thumb = state.pendingThumb.key;
@@ -9257,7 +9263,7 @@ function deleteTile(tile) {
   tile = tile || state.detailTile;
   if (!tile) return;
   if (tile.mirror) { toast('트렁크에서 가져온 타일은 여기서 삭제할 수 없어요'); return; }
-  if (!confirm('“' + tile.name + '” 타일을 삭제할까요?\n이미지는 Cloudinary에 남아 있습니다. 지우려면 Cloudinary 대시보드에서 직접 정리해야 해요.')) return;
+  if (!confirm('“' + tile.name + '” 타일을 삭제할까요?\n이미지 파일은 저장소에 남아 있습니다.')) return;
   var tiles = state.tiles[tile.tabId] || [];
   var idx = tiles.findIndex(function (x) { return x.id === tile.id; });
   if (idx !== -1) tiles.splice(idx, 1);
@@ -9342,26 +9348,22 @@ function processThumb(file, key) {
     img.src = url;
   });
 }
-/* Cloudinary Unsigned 업로드 (도시 방식과 동일). 원본이 아닌 처리본(384 q85)만 올린다.
-   public_id: vault/<키>. 반환된 secure_url의 public_id를 타일 thumb 키로 저장한다. */
-function uploadToCloudinary(entry) {
-  var fd = new FormData();
-  fd.append('file', entry.blob, entry.key + '.jpg');
-  fd.append('upload_preset', UPLOAD_PRESET);
-  fd.append('public_id', 'vault/' + entry.key);
-  return fetch('https://api.cloudinary.com/v1_1/' + CLOUD_NAME + '/image/upload', { method: 'POST', body: fd })
-    .then(function (r) {
-      if (!r.ok) return r.json().then(function (j) {
-        throw new Error('Cloudinary 업로드 실패: HTTP ' + r.status + ' ' + ((j && j.error && j.error.message) || ''));
-      }).catch(function (e) {
-        if (e && e.message && e.message.indexOf('Cloudinary 업로드 실패') === 0) throw e;
-        throw new Error('Cloudinary 업로드 실패: HTTP ' + r.status);
-      });
-      return r.json();
-    }).then(function (j) {
-      if (!j.secure_url || !j.public_id) throw new Error('Cloudinary 응답에 secure_url이 없어요');
-      return j;
+/* 새 썸네일 업로드 — Worker가 볼트 로그인 토큰을 검증하고 KV에 저장한다(즉시 표시).
+   하루 한 번 Pages로 합쳐지면 그 뒤로는 전송 무제한으로만 나간다. */
+function uploadThumb(entry) {
+  if (!fbAuth || !fbAuth.currentUser) return Promise.reject(new Error('로그인이 필요해요'));
+  return fbAuth.currentUser.getIdToken().then(function (token) {
+    return fetch(THUMB_WORKER_BASE + '/vault/' + encodeURIComponent(entry.key) + '.jpg', {
+      method: 'PUT',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'image/jpeg' },
+      body: entry.blob
     });
+  }).then(function (r) {
+    if (!r.ok) return r.text().then(function (t) {
+      throw new Error('썸네일 업로드 실패: HTTP ' + r.status + ' ' + t.slice(0, 120));
+    });
+    return { public_id: 'vault/' + entry.key };
+  });
 }
 
 /* ---------- 썸네일 유틸 ---------- */
@@ -9635,23 +9637,23 @@ function init() {
     if (on && !$('variantsList').querySelector('.var-row')) addVariantRow('', '');
   });
   $('variantsAddBtn').addEventListener('click', function () { addVariantRow('', ''); });
-  function tryCloudinaryUpload() {
+  function tryThumbUpload() {
     var entry = state.pendingThumb;
     if (!entry || entry.uploaded) return;
-    $('thumbInfo').textContent = 'Cloudinary에 업로드 중… (vault/' + entry.key + ')';
+    $('thumbInfo').textContent = '썸네일 업로드 중… (vault/' + entry.key + ')';
     $('thumbRetryBtn').classList.add('hidden');
-    uploadToCloudinary(entry).then(function (j) {
+    uploadThumb(entry).then(function (j) {
       entry.uploaded = true;
       entry.secureUrl = j.secure_url;
-      $('thumbInfo').textContent = 'Cloudinary에 올렸어요: ' + j.public_id + ' · ' + entry.note + ' (원본은 올리지 않았어요)';
+      $('thumbInfo').textContent = '올렸어요: ' + j.public_id + ' · ' + entry.note + ' (원본은 올리지 않았어요)';
       $('thumbPreview').src = thumbUrl(entry.key, 400);
       $('thumbPreview').classList.remove('hidden');
     }).catch(function (err) {
-      $('thumbInfo').textContent = 'Cloudinary 업로드 실패: ' + err.message + ' — “업로드 다시 시도”를 눌러요.';
+      $('thumbInfo').textContent = '썸네일 업로드 실패: ' + err.message + ' — “업로드 다시 시도”를 눌러요.';
       $('thumbRetryBtn').classList.remove('hidden');
     });
   }
-  $('thumbRetryBtn').addEventListener('click', tryCloudinaryUpload);
+  $('thumbRetryBtn').addEventListener('click', tryThumbUpload);
   $('fThumbFile').addEventListener('change', function () {
     var file = $('fThumbFile').files[0];
     if (!file) return;
@@ -9666,7 +9668,7 @@ function init() {
       state.pendingThumb = r;
       $('thumbPreview').src = r.dataUrl;
       $('thumbPreview').classList.remove('hidden');
-      tryCloudinaryUpload();
+      tryThumbUpload();
     }).catch(function (err) {
       state.pendingThumb = null;
       $('thumbInfo').textContent = '썸네일 처리 실패: ' + err.message;
