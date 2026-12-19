@@ -5821,6 +5821,7 @@ function filteredTiles() {
     // 캐릭터 탭은 이미 해당 시리즈/검색 결과만 받아 둔 상태라 폴더 필터를 다시 걸지 않는다
     // 의상 탭 서브탭 필터 (트렁크 규칙) — 'all'도 랜덤 타일은 제외
     if (state.activeTabId === MIRROR_TAB_ID && state.grpFilter === 'costume-general' && !outfitSubMatch(t, state.outfitSub)) return false;
+    if (state.activeTabId === MIRROR_TAB_ID && state.grpFilter === '의상' && state.outfitSub !== 'all' && (t.sub || '') !== state.outfitSub) return false;
     return tileMatchesPrepared(t, prepared);
   });
   if (q) {
@@ -8636,6 +8637,7 @@ function renderChips() {
     c.innerHTML = esc(g === 'costume-general' ? '트렁크 옷장' : g) + ' <span class="chip-count">' + counts[g] + '</span>';
     c.addEventListener('click', function () {
       state.grpFilter = state.grpFilter === g ? '' : g;
+      state.outfitSub = 'all';
       state.shown = PAGE; renderChips(); renderOutfitSubs(); renderGrid();
     });
     row.appendChild(c);
@@ -8673,10 +8675,16 @@ var OUTFIT_SUBS = [
 function renderOutfitSubs() {
   var row = $('outfitSubRow');
   if (!row) return;
-  if (state.activeTabId !== MIRROR_TAB_ID || state.grpFilter !== 'costume-general') { row.style.display = 'none'; row.innerHTML = ''; return; }
+  if (state.activeTabId !== MIRROR_TAB_ID || (state.grpFilter !== 'costume-general' && state.grpFilter !== '의상')) { row.style.display = 'none'; row.innerHTML = ''; return; }
   row.style.display = '';
   row.innerHTML = '';
-  OUTFIT_SUBS.forEach(function (pair) {
+  var subs = OUTFIT_SUBS;
+  if (state.grpFilter === '의상') {
+    var seen = [], counts = {};
+    currentTiles().forEach(function (t) { if (t.grp === '의상' && t.sub) { if (!counts[t.sub]) { counts[t.sub] = 0; seen.push(t.sub); } counts[t.sub]++; } });
+    subs = [['all', '전체']].concat(seen.map(function (k) { return [k, k + ' ' + counts[k]]; }));
+  }
+  subs.forEach(function (pair) {
     var key = pair[0], label = pair[1];
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'outfit-sub';
