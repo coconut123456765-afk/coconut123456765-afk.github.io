@@ -8435,7 +8435,7 @@ function renderGrid() {
     $('tabMoreBtn').style.display = fremain > 0 ? '' : 'none';
     $('tabMoreBtn').textContent = fremain > 0 ? ('더 보기 · 폴더 ' + fremain + '개 남음') : '더 보기';
     $('emptyState').classList.toggle('hidden', folders.length > 0);
-    if (!folders.length) $('emptyState').textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
+    if (!folders.length) $('emptyState').textContent = '빈 칸';
     var ftab = tabById(state.activeTabId);
     $('statusLine').textContent = ftab
       ? ftab.name + ' · 총 ' + tileCountOf(ftab).toLocaleString('ko-KR') + '개 · 시리즈 폴더 ' + folders.length.toLocaleString('ko-KR') + '개 · 표시 ' + fshow.length + '개' +
@@ -8463,7 +8463,7 @@ function renderGrid() {
     if (!tab) empty.textContent = '텅 빈 금고 — 탭을 추가해서 첫 타일을 넣어보세요.';
     else if (tab.id === 18 && (state._charSearchProgress || state._charFolderLoading || !state.charIndex)) empty.textContent = '받는 중…';
     else if (hasFilter) empty.textContent = '검색 결과 없음';
-    else empty.textContent = '빈 칸 — 이 탭에는 아직 타일이 없습니다.';
+    else empty.textContent = '빈 칸';
     empty.classList.remove('hidden');
   } else empty.classList.add('hidden');
   var mirrorNote = '';
@@ -8978,7 +8978,7 @@ function openAdopt(tile) {
       var cur = adoptLinkOf(full);
       $('adoptName').textContent = full.name || '';
       $('adoptState').textContent = cur
-        ? '지금 최애 탭 「' + (cur.grp || '') + '」에 있어요. 다른 그룹을 누르면 옮겨져요.'
+        ? '지금: ' + (cur.grp || '')
         : '최애 탭 어디에 넣을까요?';
       document.querySelectorAll('[data-adopt-group]').forEach(function (b) {
         b.classList.toggle('on', !!cur && b.dataset.adoptGroup === cur.grp);
@@ -9198,7 +9198,7 @@ function openEdit(tile) {
   $('fUc').value = tile ? tile.uc || '' : '';
   setVariantsSection(tile && Array.isArray(tile.variants) ? tile.variants : []);
   $('fThumbFile').value = '';
-  $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb + ' (Cloudinary, 새 파일을 고르면 교체됩니다)' : '';
+  $('thumbInfo').textContent = tile && tile.thumb ? '현재 썸네일: vault/' + tile.thumb : '';
   $('thumbPreview').classList.add('hidden');
   $('thumbPreview').src = '';
   $('thumbRetryBtn').classList.add('hidden');
@@ -10289,7 +10289,6 @@ function guideUpdateToolbar(){
   $('guideResetBtn').hidden = !guideEditMode;
   $('guideDoneBtn').hidden = !guideEditMode;
   $('guideDirtyMark').hidden = !(guideEditMode && guideDirty);
-  $('guideEditHint').hidden = !guideEditMode;
   $('guideAddBtn').hidden = !guideEditMode;
   $('guideAddFocusBtn').hidden = !guideEditMode;
 }

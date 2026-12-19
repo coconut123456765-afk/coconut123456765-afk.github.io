@@ -26,7 +26,7 @@ try {
   document.documentElement.setAttribute('data-tilesize', (_ts === 'small' || _ts === 'medium' || _ts === 'large') ? _ts : 'small');
 } catch (e) {}
 </script>
-<link rel="stylesheet" href="assets/app.css?v=20261219-pages2">
+<link rel="stylesheet" href="assets/app.css?v=20261219-nohint1">
 </head>
 <body>
 <header class="topbar">
@@ -58,7 +58,7 @@ try {
     <button id="guideToggle" class="guide-toggle" type="button" aria-expanded="false" aria-controls="guideBody">
       <span id="guideToggleArrow" class="guide-toggle-arrow" aria-hidden="true">▸</span>
       <span class="guide-toggle-title">구도·앵글 안내</span>
-      <span class="guide-toggle-sub">프레이밍 숏컷 — 사람 전신 도면으로 자르는 위치 확인</span>
+      
     </button>
     <div id="guideBody" class="guide-body" hidden>
       <div class="guide-toolbar">
@@ -68,7 +68,6 @@ try {
         <button id="guideDoneBtn" class="btn btn-ghost" type="button" hidden>편집 완료</button>
         <span id="guideDirtyMark" class="guide-dirty" hidden>● 저장 안 됨</span>
       </div>
-      <p id="guideEditHint" class="hint" hidden>편집 모드 — 표에서 이름·태그·위치·설명을 고치고, 자르는 높이를 조절하세요. 도면을 누르면 해당 행으로 이동합니다. 저장은 이 브라우저에 내 프리셋으로 남습니다.</p>
       <div class="guide-layout">
       <div class="guide-card">
         <svg id="guideDiagram" viewBox="0 0 1000 700" role="img" aria-label="샷 프레이밍 안내 도면">
@@ -144,7 +143,7 @@ try {
     <div id="folderBar" class="folder-bar hidden" aria-label="시리즈 폴더 이동"></div>
     <div id="tileGrid" class="tile-grid"></div>
     <div class="more-wrap"><button id="tabMoreBtn" class="btn btn-plate" type="button">더 보기</button></div>
-    <p id="emptyState" class="empty-state hidden">빈 칸 — 이 탭에는 아직 타일이 없습니다.</p>
+    <p id="emptyState" class="empty-state hidden">빈 칸</p>
   </section>
 </main>
 
@@ -217,7 +216,7 @@ try {
       </span>
     </div>
     <div id="favRemoteList" class="fav-remote-list"></div>
-    <p id="favRemoteEmpty" class="fav-remote-empty">아직 즐겨찾기가 없어요. 타일 아래 ★를 눌러 추가하세요.</p>
+    <p id="favRemoteEmpty" class="fav-remote-empty">즐겨찾기 없음</p>
   </div>
 </div>
 
@@ -243,12 +242,10 @@ try {
       <textarea id="fUc" rows="2"></textarea>
       <div class="var-section">
         <label class="var-toggle-row"><input id="fVariantsOn" type="checkbox"> 바리에이션 사용</label>
-        <p class="hint">색·종류별로 프롬프트가 다르면 바리에이션을 켜세요. 타일에 색 버튼이 생기고, 누른 색의 프롬프트가 복사돼요. 기본 프롬프트는 그대로 둡니다.</p>
         <div id="variantsList"></div>
         <button id="variantsAddBtn" class="btn btn-plate btn-sm hidden" type="button">＋ 바리에이션 추가</button>
       </div>
       <label class="field-label" for="fThumbFile">썸네일 이미지</label>
-      <p class="hint">정사각형으로 자동 크롭 · 384×384 JPEG 품질 85 · 메타데이터 제거 · Cloudinary에 바로 업로드</p>
       <input id="fThumbFile" type="file" accept="image/*">
       <img id="thumbPreview" class="thumb-preview hidden" alt="썸네일 미리보기">
       <p id="thumbInfo" class="hint"></p>
@@ -267,7 +264,6 @@ try {
     <button class="modal-close" type="button" data-close="settingsModal" aria-label="닫기">✕</button>
     <h2 id="settingsTitle" class="modal-title">설정</h2>
     <h3 class="modal-sub">타일 크기</h3>
-    <p class="hint">타일 크기를 바꾸면 격자 열 수와 타일 크기가 바로 바뀝니다. 탭 목록과 총괄 검색 결과에 모두 적용되고, 다시 열어도 유지됩니다.</p>
     <div class="btn-row" role="group" aria-label="타일 크기">
       <button id="sizeSmallBtn" class="btn size-btn" type="button" data-size="small" aria-pressed="true">작게</button>
       <button id="sizeMediumBtn" class="btn size-btn" type="button" data-size="medium" aria-pressed="false">보통</button>
@@ -275,7 +271,6 @@ try {
     </div>
     <hr class="sep">
     <h3 class="modal-sub">저장 방식</h3>
-    <p class="hint">편집 내용은 Firebase에 바로 저장되고, 다른 기기에도 실시간으로 반영됩니다. 저장 버튼을 누를 필요가 없어요. 편집하려면 로그인이 필요해요. 로그인하지 않으면 보기만 할 수 있어요.</p>
   </div>
 </div>
 
@@ -285,7 +280,6 @@ try {
   <div class="modal-card">
     <button class="modal-close" type="button" data-close="authModal" aria-label="닫기">✕</button>
     <h2 id="authTitle" class="modal-title">로그인</h2>
-    <p class="hint">편집하려면 로그인해야 해요. 보기는 로그인 없이도 돼요.</p>
     <form id="authForm">
       <label class="field-label" for="authEmail">이메일</label>
       <input id="authEmail" type="email" required autocomplete="username">
@@ -305,6 +299,6 @@ try {
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="assets/app.js?v=20261219-pages2"></script>
+<script src="assets/app.js?v=20261219-nohint1"></script>
 </body>
 </html>
