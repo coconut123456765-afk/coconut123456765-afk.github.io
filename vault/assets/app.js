@@ -8387,7 +8387,7 @@ var SERIES_LOGO = {
 function folderTileHtml(f) {
   var key = SERIES_LOGO[f.name] || f.thumbKey || (f.thumbTile ? displayThumb(f.thumbTile) : '');
   var body = key
-    ? '<span class="tile-media"><img class="tile-thumb" src="' + thumbUrl(key, 400) + '" alt="" loading="lazy" decoding="async" fetchpriority="low"></span>' +
+    ? '<span class="tile-media"><img class="tile-thumb" src="' + thumbUrl(key, 400) + '" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(f.name) + '</span>'
     : '<span class="tile-media"><span class="tile-noimg">' +
       '<span class="tile-cho">' + esc(firstChoseong(f.name)) + '</span>' +
