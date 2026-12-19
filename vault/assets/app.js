@@ -18,6 +18,10 @@ var THEME_KEY = 'vault-theme';
 var TILESIZE_KEY = 'vault-tilesize';
 var CLOUD_NAME = 'x4eukv2d';
 var UPLOAD_PRESET = 'Unsigned';
+/* 이미지 표시 주소 베이스 — 2026-12-19 Cloudflare Pages로 이전(전송 무제한).
+   Pages에 없는 새 썸네일은 tileThumbError가 Cloudinary로 한 번 폴백한다. */
+var IMAGE_BASE = 'https://amber-shelf.pages.dev';
+var IMAGE_FALLBACK_BASE = 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload';
 var PAGE = 96;
 var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레일/더보기는 탭별 more 플래그로 정한다.
 
@@ -4150,14 +4154,14 @@ function preloadThumbUrl(url, priority) {
 function preloadVariantThumbs(tile) {
   var n = 0;
   tileVariants(tile).forEach(function (v) {
-    if (v.thumb && n < 8) { preloadThumbUrl(cloudinaryUrl(v.thumb, 400), 'low'); n++; }
+    if (v.thumb && n < 8) { preloadThumbUrl(thumbUrl(v.thumb, 400), 'low'); n++; }
   });
 }
 /* 특정 바리에이션(-1=기본) 썸네일만 높은 우선순위로 당기기. */
 function preloadVariantThumb(tile, idx) {
   var vs = tileVariants(tile);
   var key = (idx >= 0 && vs[idx] && vs[idx].thumb) ? vs[idx].thumb : (tile.thumb || '');
-  if (key) preloadThumbUrl(cloudinaryUrl(key, 400), 'high');
+  if (key) preloadThumbUrl(thumbUrl(key, 400), 'high');
 }
 /* 화면 근처 타일 바리에이션을 전부 미리 받던 관찰자는 뺐다 (전송 크레딧).
    버튼 hover/pointerdown/focus 시점의 당기기가 즉시 표시를 담당한다. */
@@ -4184,7 +4188,7 @@ function setTileThumb(wrap, tile) {
   var body = wrap.querySelector('.tile-body');
   if (!body || tile.imgData) return;
   var dt = displayThumb(tile);
-  var url = dt ? cloudinaryUrl(dt, 400) : '';
+  var url = dt ? thumbUrl(dt, 400) : '';
   if (!url) {
     if (wrap.querySelector('.tile-thumb')) {
       delete wrap.dataset.broken;
@@ -4195,7 +4199,7 @@ function setTileThumb(wrap, tile) {
   var img = wrap.querySelector('.tile-thumb');
   if (img && img.getAttribute('src') === url && !wrap.dataset.broken) return;
   var apply = function () {
-    if (cloudinaryUrl(displayThumb(tile), 400) !== url) return;   // 그새 다른 선택
+    if (thumbUrl(displayThumb(tile), 400) !== url) return;   // 그새 다른 선택
     delete wrap.dataset.broken;
     var cur = wrap.querySelector('.tile-thumb');
     if (!cur) {
@@ -5800,10 +5804,9 @@ function filteredTiles() {
   return out;
 }
 
-/* Cloudinary 표시 URL. public_id 규칙: vault/<thumb키>.
-   이미지는 저장소가 아니라 Cloudinary에 둔다. 로컬 vault/thumbs/는 쓰지 않는다. */
-function cloudinaryUrl(key, w) {
-  return 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload/vault/' + encodeURIComponent(key) + '.jpg';
+/* 이미지 표시 URL. 규칙: <IMAGE_BASE>/vault/<thumb키>.jpg (키 그대로, 변환 없음) */
+function thumbUrl(key, w) {
+  return IMAGE_BASE + '/vault/' + encodeURIComponent(key) + '.jpg';
 }
 function firstChoseong(name) {
   var s = String(name || '');
@@ -5815,6 +5818,12 @@ function firstChoseong(name) {
   return s.charAt(0) || '?';
 }
 function tileThumbError(img) {
+  /* Pages에 아직 없는 썸네일(신규 등록분)은 Cloudinary에서 한 번 더 찾는다 */
+  if (!img.dataset.fellBack && img.src && img.src.indexOf(IMAGE_BASE + '/vault/') === 0) {
+    img.dataset.fellBack = '1';
+    img.src = IMAGE_FALLBACK_BASE + img.src.slice(IMAGE_BASE.length);
+    return;
+  }
   var tileEl = img.closest('.tile');
   if (!tileEl || tileEl.dataset.broken) return;
   tileEl.dataset.broken = '1';
@@ -5851,7 +5860,7 @@ function tileHtml(tile) {
   } else if (key) {
     /* 이미 고른 바리에이션 썸네일은 lazy로 미루지 않는다 */
     var eager = (active >= 0 && vs[active].thumb) ? ' loading="eager" fetchpriority="high"' : ' loading="lazy" fetchpriority="low"';
-    body = '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt=""' + eager + ' decoding="async" onerror="tileThumbError(this)"></span>' +
+    body = '<span class="tile-media"><img class="tile-thumb" src="' + thumbUrl(key, 400) + '" alt=""' + eager + ' decoding="async" onerror="tileThumbError(this)"></span>' +
       '<span class="tile-name">' + esc(tile.name) + '</span>';
   } else {
     body = tileNoimgHtml(tile);
@@ -8346,7 +8355,7 @@ var SERIES_LOGO = {
 function folderTileHtml(f) {
   var key = SERIES_LOGO[f.name] || f.thumbKey || (f.thumbTile ? displayThumb(f.thumbTile) : '');
   var body = key
-    ? '<span class="tile-media"><img class="tile-thumb" src="' + cloudinaryUrl(key, 400) + '" alt="" loading="lazy" decoding="async" fetchpriority="low"></span>' +
+    ? '<span class="tile-media"><img class="tile-thumb" src="' + thumbUrl(key, 400) + '" alt="" loading="lazy" decoding="async" fetchpriority="low"></span>' +
       '<span class="tile-name">' + esc(f.name) + '</span>'
     : '<span class="tile-media"><span class="tile-noimg">' +
       '<span class="tile-cho">' + esc(firstChoseong(f.name)) + '</span>' +
@@ -8909,7 +8918,7 @@ function setThumbInto(imgEl, wrapEl, tile) {
   var key = displayThumb(tile);
   if (!imgData && !key) { wrapEl.classList.add('hidden'); return; }
   wrapEl.classList.remove('hidden');
-  var url = imgData || cloudinaryUrl(key, 800);
+  var url = imgData || thumbUrl(key, 800);
   imgEl.onerror = function () { wrapEl.classList.add('hidden'); };
   imgEl.classList.remove('hidden');
   imgEl.loading = 'eager';
@@ -9081,7 +9090,7 @@ function variantRowHtml(v) {
   return '<div class="var-row"' + (thumb ? ' data-thumb="' + esc(thumb) + '"' : '') + '>' +
     '<input type="text" class="var-label" maxlength="40" placeholder="이름 (예: 핑크색)" value="' + esc(v && v.label || '') + '">' +
     '<textarea class="var-prompt" rows="2" maxlength="1000" placeholder="프롬프트 (예: pink babydoll)">' + esc(v && v.prompt || '') + '</textarea>' +
-    (thumb ? '<img class="var-thumb-img" src="' + esc(cloudinaryUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '">' : '<img class="var-thumb-img hidden" alt="">') +
+    (thumb ? '<img class="var-thumb-img" src="' + esc(thumbUrl(thumb, 100)) + '" alt="" title="' + esc(thumb) + '">' : '<img class="var-thumb-img hidden" alt="">') +
     '<button type="button" class="btn btn-plate btn-sm var-thumb-btn" title="이 바리에이션 썸네일 등록/교체">' + (thumb ? '썸네일 교체' : '썸네일 등록') + '</button>' +
     '<button type="button" class="btn btn-plate btn-sm var-thumb-del' + (thumb ? '' : ' hidden') + '" title="썸네일만 삭제 (바리에이션은 유지)">썸네일 삭제</button>' +
     '<input type="file" class="var-thumb-file hidden" accept="image/*">' +
@@ -9635,7 +9644,7 @@ function init() {
       entry.uploaded = true;
       entry.secureUrl = j.secure_url;
       $('thumbInfo').textContent = 'Cloudinary에 올렸어요: ' + j.public_id + ' · ' + entry.note + ' (원본은 올리지 않았어요)';
-      $('thumbPreview').src = cloudinaryUrl(entry.key, 400);
+      $('thumbPreview').src = thumbUrl(entry.key, 400);
       $('thumbPreview').classList.remove('hidden');
     }).catch(function (err) {
       $('thumbInfo').textContent = 'Cloudinary 업로드 실패: ' + err.message + ' — “업로드 다시 시도”를 눌러요.';
@@ -9667,7 +9676,7 @@ function init() {
   $('detailThumb').addEventListener('click', function () {
     if (!state.detailTile || !state.detailTile.thumb) return;
     $('lightboxImg').loading = 'eager';
-    $('lightboxImg').src = cloudinaryUrl(state.detailTile.thumb, 1600);
+    $('lightboxImg').src = thumbUrl(state.detailTile.thumb, 1600);
     openModal('lightboxModal');
   });
   document.querySelectorAll('[data-close]').forEach(function (b) {
