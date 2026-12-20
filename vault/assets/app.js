@@ -19,9 +19,8 @@ var TILESIZE_KEY = 'vault-tilesize';
 var CLOUD_NAME = 'x4eukv2d';
 var UPLOAD_PRESET = 'Unsigned';
 /* 이미지 표시 주소 베이스 — 2026-12-19 Cloudflare Pages로 이전(전송 무제한).
-   Pages에 없는 새 썸네일은 tileThumbError가 Cloudinary로 한 번 폴백한다. */
+   Pages에 없는 새 썸네일은 tileThumbError가 Worker(KV)로 폴백한다. Cloudinary는 쓰지 않는다(2026-12-20). */
 var IMAGE_BASE = 'https://amber-shelf.pages.dev';
-var IMAGE_FALLBACK_BASE = 'https://res.cloudinary.com/' + CLOUD_NAME + '/image/upload';
 var THUMB_WORKER_BASE = 'https://amber-shelf-thumbs.amber-shelf.workers.dev';
 var PAGE = 96;
 var FIRST_TABS = 7; // 기본 보기 개수(초기 tabs.json 기준). 이후 레일/더보기는 탭별 more 플래그로 정한다.
@@ -5854,11 +5853,6 @@ function tileThumbError(img) {
     img.src = THUMB_WORKER_BASE + img.src.slice(IMAGE_BASE.length);
     return;
   }
-  if (img.src && img.src.indexOf(THUMB_WORKER_BASE + '/vault/') === 0 && img.dataset.fellBack === '1') {
-    img.dataset.fellBack = '2';
-    img.src = IMAGE_FALLBACK_BASE + img.src.slice(THUMB_WORKER_BASE.length);
-    return;
-  }
   var tileEl = img.closest('.tile');
   if (!tileEl || tileEl.dataset.broken) return;
   tileEl.dataset.broken = '1';
@@ -8963,7 +8957,6 @@ function setThumbInto(imgEl, wrapEl, tile) {
   var url = imgData || thumbUrl(key, 800);
   imgEl.onerror = function () {
     if (imgEl.src.indexOf(IMAGE_BASE + '/vault/') === 0 && !imgEl.dataset.fellBack) { imgEl.dataset.fellBack = '1'; imgEl.src = THUMB_WORKER_BASE + imgEl.src.slice(IMAGE_BASE.length); return; }
-    if (imgEl.src.indexOf(THUMB_WORKER_BASE + '/vault/') === 0 && imgEl.dataset.fellBack === '1') { imgEl.dataset.fellBack = '2'; imgEl.src = IMAGE_FALLBACK_BASE + imgEl.src.slice(THUMB_WORKER_BASE.length); return; }
     wrapEl.classList.add('hidden');
   };
   imgEl.classList.remove('hidden');
