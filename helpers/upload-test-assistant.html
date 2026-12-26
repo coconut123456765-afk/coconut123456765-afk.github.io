@@ -38,7 +38,9 @@ $("loginBtn").onclick = async () => {
 $("testBtn").onclick = async () => {
   $("testBtn").disabled = true;
   try {
+    $("result").textContent = "토큰 받는 중…";
     const token = await firebase.auth().currentUser.getIdToken();
+    $("result").textContent = "토큰 OK, 업로드 중…";
     const canvas = document.createElement("canvas"); canvas.width = 800; canvas.height = 600;
     const ctx = canvas.getContext("2d"); ctx.fillStyle = "#7b5aa6"; ctx.fillRect(0,0,800,600);
     ctx.fillStyle = "#fff"; ctx.font = "48px sans-serif"; ctx.fillText("upload test", 40, 80);
