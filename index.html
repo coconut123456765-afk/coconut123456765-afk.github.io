@@ -437,20 +437,39 @@ const firebaseConfig = {
   messagingSenderId: "146328839370",
   appId: "1:146328839370:web:2fd7c1b79538fb5ab34033"
 };
-const CLOUDINARY_CLOUD = "x4eukv2d";
-const CLOUDINARY_PRESET = "Unsigned";
-async function uploadToCloudinary(file){
-  // 원본 그대로 업로드 (압축 없음)
-  const fd = new FormData();
-  fd.append("file", file, file.name || (file.type === "image/png" ? "image.png" : "image.jpg"));
-  fd.append("upload_preset", CLOUDINARY_PRESET);
-  const res = await fetch("https://api.cloudinary.com/v1_1/" + CLOUDINARY_CLOUD + "/image/upload", {
-    method: "POST", body: fd
-  });
-  if (!res.ok) throw new Error("Cloudinary 업로드 실패 (" + res.status + ")");
-  const j = await res.json();
-  if (!j.secure_url) throw new Error("Cloudinary 응답 오류");
-  return j.secure_url;
+const UPLOAD_BASE = "https://don-dossier-upload.amber-shelf.workers.dev";
+async function uploadImage(file){
+  // 원본 + 400/800 webp 크기본을 Cloudflare Worker(KV)에 업로드
+  const user = firebase.auth().currentUser;
+  if (!user) throw new Error("로그인이 필요해요");
+  const token = await user.getIdToken();
+  const extMap = { "image/png":"png", "image/jpeg":"jpg", "image/webp":"webp", "image/gif":"gif", "image/svg+xml":"svg" };
+  const ext = extMap[file.type] || ((file.name || "").split(".").pop() || "jpg").toLowerCase();
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  const put = async (name, blob) => {
+    const res = await fetch(UPLOAD_BASE + "/img/" + name, {
+      method: "PUT",
+      headers: { "Authorization": "Bearer " + token, "Content-Type": blob.type || "application/octet-stream" },
+      body: blob
+    });
+    if (!res.ok) throw new Error("업로드 실패 (" + res.status + ")");
+  };
+  await put(id + "." + ext, file);
+  if (ext !== "svg" && ext !== "gif") {
+    try {
+      const bmp = await createImageBitmap(file);
+      for (const w of [400, 800]) {
+        const scale = Math.min(1, w / bmp.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bmp.width * scale);
+        canvas.height = Math.round(bmp.height * scale);
+        canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(r => canvas.toBlob(r, "image/webp", 0.82));
+        if (blob) await put(id + "-" + w + ".webp", blob);
+      }
+    } catch(e) { /* 크기본 실패 시 원본만 사용 */ }
+  }
+  return UPLOAD_BASE + "/img/" + id + "." + ext;
 }
 let cloudRef = null, cloudReady = false, cloudCache = "";
 let cloudBackups = []; // 서버 자동 백업 스냅샷 (최근 5개, wiki 노드 내 backups)
@@ -689,7 +708,7 @@ const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">
 function cloudImg(url, w){
   if (!url) return url;
   const s = String(url);
-  const p = s.match(/^(https:\/\/don-dossier-images\.pages\.dev\/img\/[^.]+)\.(png|jpe?g|webp)$/i);
+  const p = s.match(/^(https:\/\/(?:don-dossier-images\.pages\.dev|don-dossier-upload\.amber-shelf\.workers\.dev)\/img\/[^.]+)\.(png|jpe?g|webp)$/i);
   if (p) return w >= 1600 ? s : p[1] + '-' + w + '.webp';
   const m = s.match(/^(https:\/\/res\.cloudinary\.com\/[^\/]+\/image\/upload\/)(.*)$/);
   if (!m) return url;
@@ -1087,7 +1106,7 @@ function render(){
   const orgNewBtn = document.getElementById("org-new-btn");
   if (orgNewBtn) orgNewBtn.onclick=()=>{ const inp = document.getElementById("org-new-name"); const name = inp ? inp.value.trim() : ""; if (!name) return; if (!Array.isArray(cw.groups)) cw.groups = []; if (cw.groups.some(g=>g.name===name)) { alert("이미 있는 조직 이름이에요."); return; } cw.groups.push({id: "g_" + Math.random().toString(36).slice(2,10), name: name, kind: "org", logo: ""}); persist(); render(); };
   document.querySelectorAll("#chars [data-glogo-btn]").forEach(b=>b.onclick=()=>{ const f = document.querySelector('[data-glogo-file="'+b.dataset.glogoBtn+'"]'); if (f) f.click(); });
-  document.querySelectorAll("#chars [data-glogo-file]").forEach(f=>f.onchange=async ()=>{ const file = f.files && f.files[0]; if (!file) return; try{ const url = await uploadToCloudinary(file); const g = groupOf(cw, f.dataset.glogoFile); if (g){ g.logo = url; persist(); render(); } }catch(e){ alert("로고 업로드 실패: " + (e && e.message)); } });
+  document.querySelectorAll("#chars [data-glogo-file]").forEach(f=>f.onchange=async ()=>{ const file = f.files && f.files[0]; if (!file) return; try{ const url = await uploadImage(file); const g = groupOf(cw, f.dataset.glogoFile); if (g){ g.logo = url; persist(); render(); } }catch(e){ alert("로고 업로드 실패: " + (e && e.message)); } });
   document.querySelectorAll("#chars [data-gtile-char]").forEach(b=>b.onclick=()=>{ const ch = cw.chars.find(x=>x.id===b.dataset.gtileChar); if (!ch) return; if (!Array.isArray(ch.groupIds)) ch.groupIds = []; const gid = b.dataset.gtileGid; if (ch.groupIds.includes(gid)) ch.groupIds = ch.groupIds.filter(id=>id!==gid); else ch.groupIds.push(gid); persist(); render(); });
   document.querySelectorAll("#chars [data-gsub-char]").forEach(inp=>inp.onchange=()=>{ const ch = cw.chars.find(x=>x.id===inp.dataset.gsubChar); if (!ch) return; if (!ch.groupSubs) ch.groupSubs = {}; const gid = inp.dataset.gsubGid; if (gid === "__all" || gid === "__ungrouped"){ ch.position = inp.value.trim(); } else { if (inp.value.trim()) ch.groupSubs[gid] = inp.value.trim(); else delete ch.groupSubs[gid]; } persist(); render(); });
   document.querySelectorAll("#chars [data-c]").forEach(b=>b.onclick=()=>{ if (window.lastDragEnd && Date.now()-window.lastDragEnd < 300) return; const isMobile = window.matchMedia && window.matchMedia("(max-width: 700px)").matches; if (isMobile && window.expandedOrgs){ const ch = cw.chars.find(x=>x.id===b.dataset.c); if (ch && Array.isArray(ch.groupIds)){ ch.groupIds.forEach(gid=>{ window.expandedOrgs.delete(gid); const g = cw.groups.find(x=>x.id===gid); if (g && g.parentId) window.expandedOrgs.delete(g.parentId); }); } } cancelEdit(); curChar=b.dataset.c; curTab="profile"; render(); window.scrollTo(0,0); }); // 사이드바 조직 타일에서 멤버를 누르면 그 조직 타일은 접힘 — 모바일에서만 (컴에서는 펼쳐진 채 유지, Don 2026-11-14). 캐릭터 누르면 맨 위로 (접힌 뒤 애매한 위치에 멈추지 않게)
@@ -1842,7 +1861,7 @@ function bindEdit(c){
     const f = sf.files[0]; if (!f) return;
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
-      const url = await uploadToCloudinary(f);
+      const url = await uploadImage(f);
       // 대표 이미지는 전용 칸에만 저장, 일러스트 목록은 건드리지 않음
       c.repImg = url;
       const inp = document.querySelector('#body [data-k="repImg"]'); if (inp) inp.value = c.repImg;
@@ -1862,7 +1881,7 @@ function bindEdit(c){
     const f = tf.files[0]; if (!f) return;
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
-      c.thumb = await uploadToCloudinary(f);
+      c.thumb = await uploadImage(f);
       let pv = $("thumbPreview");
       if (pv){ pv.src = c.thumb; }
       else {
@@ -1881,7 +1900,7 @@ function bindEdit(c){
     const f = bf.files[0]; if (!f) return;
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
-      c.bodyImg = await uploadToCloudinary(f);
+      c.bodyImg = await uploadImage(f);
       let pv = $("bodyImgPreview");
       if (pv){ pv.src = c.bodyImg; }
       else {
@@ -1901,7 +1920,7 @@ function bindEdit(c){
     const f = lf.files[0]; if (!f) return;
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
-      c.logo = await uploadToCloudinary(f);
+      c.logo = await uploadImage(f);
       let pv = $("logoPreview");
       if (pv){ pv.src = c.logo; }
       else {
@@ -1920,7 +1939,7 @@ function bindEdit(c){
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
       for (const f of mf.files){
-        const url = await uploadToCloudinary(f);
+        const url = await uploadImage(f);
         c.illust = (c.illust ? c.illust + "\n" : "") + url;
       }
       setSyncStatus("동기화됨", "#4CAF50");
@@ -1954,7 +1973,7 @@ function bindEdit(c){
       const f = gf.files[0]; if (!f) return;
       setSyncStatus("이미지 업로드 중…", "var(--warm)");
       try{
-        const url = await uploadToCloudinary(f);
+        const url = await uploadImage(f);
         if (!c[imgKey]) c[imgKey] = [];
         c[imgKey].push({img:url, title:""});
         setSyncStatus("동기화됨", "#4CAF50");
@@ -1992,7 +2011,7 @@ function bindEdit(c){
     const f = inp.files[0]; if (!f) return;
     setSyncStatus("이미지 업로드 중…", "var(--warm)");
     try{
-      const url = await uploadToCloudinary(f);
+      const url = await uploadImage(f);
       const arr = c.wardrobeImgs || []; if (arr[+row.dataset.i]) arr[+row.dataset.i].img = url;
       const im = row.querySelector("img.gal-edimg"); if (im) im.src = url;
       setSyncStatus("동기화됨", "#4CAF50");

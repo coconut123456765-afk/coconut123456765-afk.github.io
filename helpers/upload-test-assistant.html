@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8">
+<title>업로드 테스트 도우미 (어시스턴트용)</title>
+<style>body{font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px 16px}button{background:#7b5aa6;color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:15px;cursor:pointer}input{width:100%;box-sizing:border-box;padding:10px;margin:6px 0}.ok{color:#2e7d32;font-weight:700}.err{color:#c0392b;font-weight:700}</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+</head><body>
+<h1>업로드 테스트 도우미</h1>
+<div id="status">불러오는 중…</div>
+<div id="loginCard" style="display:none">
+<input id="loginEmail" type="email" value="dossier@don.local">
+<input id="loginPw" type="password" placeholder="비밀번호" autocomplete="current-password">
+<button id="loginBtn">로그인</button>
+</div>
+<button id="testBtn" style="display:none">테스트 업로드 실행</button>
+<div id="result"></div>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDv1cDTHmynjnvHI79dddtmyrQgd_sl9xA",
+  authDomain: "don-wiki.firebaseapp.com",
+  databaseURL: "https://don-wiki-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "don-wiki",
+  storageBucket: "don-wiki.firebasestorage.app",
+  messagingSenderId: "146328839370",
+  appId: "1:146328839370:web:2fd7c1b79538fb5ab34033"
+};
+firebase.initializeApp(firebaseConfig);
+const UPLOAD_BASE = "https://don-dossier-upload.amber-shelf.workers.dev";
+const $ = id => document.getElementById(id);
+firebase.auth().onAuthStateChanged(user => {
+  if (user) { $("status").textContent = user.email + " 로그인됨"; $("loginCard").style.display="none"; $("testBtn").style.display="block"; }
+  else { $("status").textContent = "로그인이 필요해요."; $("loginCard").style.display="block"; }
+});
+$("loginBtn").onclick = async () => {
+  try { await firebase.auth().signInWithEmailAndPassword($("loginEmail").value, $("loginPw").value); }
+  catch(e){ $("result").innerHTML = '<span class="err">' + e.message + '</span>'; }
+};
+$("testBtn").onclick = async () => {
+  $("testBtn").disabled = true;
+  try {
+    const token = await firebase.auth().currentUser.getIdToken();
+    const canvas = document.createElement("canvas"); canvas.width = 800; canvas.height = 600;
+    const ctx = canvas.getContext("2d"); ctx.fillStyle = "#7b5aa6"; ctx.fillRect(0,0,800,600);
+    ctx.fillStyle = "#fff"; ctx.font = "48px sans-serif"; ctx.fillText("upload test", 40, 80);
+    const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+    const id = "test-" + Date.now().toString(36);
+    const put = async (name, b) => {
+      const res = await fetch(UPLOAD_BASE + "/img/" + name, { method:"PUT",
+        headers:{ "Authorization":"Bearer "+token, "Content-Type": b.type }, body:b });
+      if (!res.ok) throw new Error(name + " PUT " + res.status);
+    };
+    await put(id + ".png", blob);
+    for (const w of [400,800]) {
+      const c2 = document.createElement("canvas"); c2.width=w; c2.height=Math.round(600*w/800);
+      c2.getContext("2d").drawImage(canvas,0,0,c2.width,c2.height);
+      const b2 = await new Promise(r => c2.toBlob(r,"image/webp",0.82));
+      await put(id + "-" + w + ".webp", b2);
+    }
+    const url = UPLOAD_BASE + "/img/" + id + ".png";
+    const checks = [];
+    for (const suffix of [".png","-400.webp","-800.webp"]) {
+      const r = await fetch(UPLOAD_BASE + "/img/" + id + suffix);
+      checks.push(suffix + " " + r.status);
+    }
+    $("result").innerHTML = '<span class="ok">DONE</span> ' + url + ' / ' + checks.join(", ") +
+      '<br><img src="' + UPLOAD_BASE + "/img/" + id + '-400.webp" style="max-width:300px;margin-top:10px">';
+  } catch(e) {
+    $("result").innerHTML = '<span class="err">실패: ' + e.message + '</span>';
+    $("testBtn").disabled = false;
+  }
+};
+</script></body></html>
