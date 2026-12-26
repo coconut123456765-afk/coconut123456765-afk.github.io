@@ -9,11 +9,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/x4eukv2d/image/upload/w_192,h_192,c_pad,b_transparent/dossier-logo-red.png">
-<link rel="apple-touch-icon" sizes="180x180" href="https://res.cloudinary.com/x4eukv2d/image/upload/w_192,h_192,c_pad,b_transparent/dossier-logo-red.png">
+<link rel="icon" type="image/png" sizes="192x192" href="https://don-dossier-images.pages.dev/logo/dossier-logo-red.png">
+<link rel="apple-touch-icon" sizes="180x180" href="https://don-dossier-images.pages.dev/logo/dossier-logo-red.png">
 <meta property="og:title" content="Dossier:Don">
 <meta property="og:description" content="Don의 캐릭터 도감">
-<meta property="og:image" content="https://res.cloudinary.com/x4eukv2d/image/upload/v1793391343/dossier-logo-v3.jpg">
+<meta property="og:image" content="https://don-dossier-images.pages.dev/logo/dossier-logo-v3.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <style>
@@ -688,7 +688,10 @@ const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">
 // supported, at a visually clean quality.
 function cloudImg(url, w){
   if (!url) return url;
-  const m = String(url).match(/^(https:\/\/res\.cloudinary\.com\/[^\/]+\/image\/upload\/)(.*)$/);
+  const s = String(url);
+  const p = s.match(/^(https:\/\/don-dossier-images\.pages\.dev\/img\/[^.]+)\.(png|jpe?g|webp)$/i);
+  if (p) return w >= 1600 ? s : p[1] + '-' + w + '.webp';
+  const m = s.match(/^(https:\/\/res\.cloudinary\.com\/[^\/]+\/image\/upload\/)(.*)$/);
   if (!m) return url;
   let rest = m[2];
   const segs = rest.split('/');
