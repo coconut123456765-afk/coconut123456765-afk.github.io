@@ -37,10 +37,17 @@ $("loginBtn").onclick = async () => {
 };
 $("testBtn").onclick = async () => {
   $("testBtn").disabled = true;
+  const log = [];
+  const show = () => { $("result").innerHTML = log.join("<br>"); };
   try {
-    $("result").textContent = "토큰 받는 중…";
+    try {
+      const r0 = await fetch(UPLOAD_BASE + "/img/nope.png");
+      log.push("GET 테스트: " + r0.status);
+    } catch(e) { log.push("GET 테스트 실패: " + e.message); }
+    show();
     const token = await firebase.auth().currentUser.getIdToken();
-    $("result").textContent = "토큰 OK, 업로드 중…";
+    log.push("토큰 OK (" + token.length + "자)");
+    show();
     const canvas = document.createElement("canvas"); canvas.width = 800; canvas.height = 600;
     const ctx = canvas.getContext("2d"); ctx.fillStyle = "#7b5aa6"; ctx.fillRect(0,0,800,600);
     ctx.fillStyle = "#fff"; ctx.font = "48px sans-serif"; ctx.fillText("upload test", 40, 80);
@@ -49,7 +56,9 @@ $("testBtn").onclick = async () => {
     const put = async (name, b) => {
       const res = await fetch(UPLOAD_BASE + "/img/" + name, { method:"PUT",
         headers:{ "Authorization":"Bearer "+token, "Content-Type": b.type }, body:b });
-      if (!res.ok) throw new Error(name + " PUT " + res.status);
+      log.push(name + " PUT " + res.status);
+      show();
+      if (!res.ok) throw new Error(name + " PUT " + res.status + " " + (await res.text()).slice(0,120));
     };
     await put(id + ".png", blob);
     for (const w of [400,800]) {
@@ -58,16 +67,17 @@ $("testBtn").onclick = async () => {
       const b2 = await new Promise(r => c2.toBlob(r,"image/webp",0.82));
       await put(id + "-" + w + ".webp", b2);
     }
-    const url = UPLOAD_BASE + "/img/" + id + ".png";
     const checks = [];
     for (const suffix of [".png","-400.webp","-800.webp"]) {
       const r = await fetch(UPLOAD_BASE + "/img/" + id + suffix);
       checks.push(suffix + " " + r.status);
     }
-    $("result").innerHTML = '<span class="ok">DONE</span> ' + url + ' / ' + checks.join(", ") +
-      '<br><img src="' + UPLOAD_BASE + "/img/" + id + '-400.webp" style="max-width:300px;margin-top:10px">';
+    log.push('<span class="ok">DONE</span> ' + UPLOAD_BASE + "/img/" + id + ".png / " + checks.join(", "));
+    log.push('<img src="' + UPLOAD_BASE + "/img/" + id + '-400.webp" style="max-width:300px;margin-top:10px">');
+    show();
   } catch(e) {
-    $("result").innerHTML = '<span class="err">실패: ' + e.message + '</span>';
+    log.push('<span class="err">실패: ' + e.message + '</span>');
+    show();
     $("testBtn").disabled = false;
   }
 };
